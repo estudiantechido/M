@@ -9,9 +9,11 @@ from despiece import (
     Resultado,
     calcular_bajos,
     calcular_columna,
+    calcular_nuevo,
     LAVA_ALTO_MUEBLE,
     LAVA_CORTE_ALTO,
     LAVA_HUECO_ALTO,
+    REFILO_HOJA,
     LAVA_HOYO,
     LAVA_HOYO_ATRAS,
     LAVA_HOYO_PISO,
@@ -206,6 +208,7 @@ def _ojo(modulo: str, nombre: str) -> str:
 
 def _nav(activa: str) -> str:
     entradas = (
+        ("nuevo", "/?pieza=nuevo", "Desde cero"),
         ("bajos", "/", "Bajo de tarja"),
         ("columna", "/?pieza=columna", "Columna de horno"),
         ("lavavajillas", "/?pieza=lavavajillas", "Lavavajillas"),
@@ -231,6 +234,14 @@ def _rango_pieza(nombre: str) -> tuple[int, int]:
         else:
             modulo = 1
         return modulo, 0 if "marco" in n else 1
+    if n.startswith("frente ") and "caja" not in n:
+        return (5, 0)
+    if n.startswith("lateral cajón") or n.startswith("lateral cajon"):
+        return (6, 0)
+    if n.startswith("frente caja") or n.startswith("trasera caja"):
+        return (7, 0)
+    if n.startswith("fondo cajón") or n.startswith("fondo cajon"):
+        return (8, 0)
     if n.startswith("lateral"):
         orden = 0
     elif n.startswith("piso"):
@@ -352,6 +363,7 @@ def render(datos: dict, resultado: Resultado) -> str:
               <p class="kicker">Despiece para la maderería</p>
               <h2>{proyecto}</h2>
               <p>Teka HLF 824 G. El cuerpo publicado mide 79.8 × 59.5 × 52.5 cm. El hueco de esta hoja es el que escribiste.</p>
+              <p><button type="button" class="mandar" data-plano="json" title="Baja el despiece de esta hoja">Despiece .json</button></p>
               {("<p class='ejemplo'>Ejemplo para ver el formato. 80 × 60 cm a 90 cm del piso no es el hueco de tu horno. No lo mandes a cortar.</p>" if ejemplo else "")}
             </div>
             <p class="exterior">Ancho exterior<br><strong>{texto_cm(resultado.ancho_exterior)} cm</strong></p>
@@ -522,6 +534,7 @@ CAMPOS_BAJOS = (
     "holgura",
     "fondo_modo",
     "entre_desde",
+    "cajones",
     "medidas",
 )
 
@@ -563,6 +576,7 @@ BAJOS = {
     "holgura": "3",
     "fondo_modo": "clavado",
     "entre_desde": "",
+    "cajones": "no",
     "medidas": "",
 }
 
@@ -593,6 +607,10 @@ def _svg_bajos(esq: dict) -> str:
 
     medio = grueso + esq["ancho_tarja"] / 2
     y_puerta = min(vuelta, fondo_b + esq["puerta_vuelta"])
+    if esq.get("cajones"):
+        texto_vuelta = f'{texto_cm(esq.get("frente_vuelta_ancho") or proy)} cm tres cajones'
+    else:
+        texto_vuelta = f'{texto_cm(esq["puerta_vuelta"])} cm puerta cajón 2'
     esquinero = (
         f'<rect x="{x(0):.1f}" y="{y(0):.1f}" width="{grueso * escala:.1f}" '
         f'height="{fondo_b * escala:.1f}" class="zoclo"/>'
@@ -613,7 +631,7 @@ def _svg_bajos(esq: dict) -> str:
         f'<line x1="{x(0) - 42:.1f}" y1="{y(fondo_b):.1f}" x2="{x(0) - 42:.1f}" y2="{y(fondo_b + proy):.1f}" class="corte"/>'
         f'<line x1="{x(0) - 47:.1f}" y1="{y(fondo_b):.1f}" x2="{x(0) - 37:.1f}" y2="{y(fondo_b):.1f}" class="corte"/>'
         f'<line x1="{x(0) - 47:.1f}" y1="{y(fondo_b + proy):.1f}" x2="{x(0) - 37:.1f}" y2="{y(fondo_b + proy):.1f}" class="corte"/>'
-        f'<text x="{x(0) - 58:.1f}" y="{y(fondo_b + proy / 2):.1f}" text-anchor="middle" transform="rotate(-90 {x(0) - 58:.1f} {y(fondo_b + proy / 2):.1f})">{texto_cm(esq["puerta_vuelta"])} cm puerta cajón 2</text>',
+        f'<text x="{x(0) - 58:.1f}" y="{y(fondo_b + proy / 2):.1f}" text-anchor="middle" transform="rotate(-90 {x(0) - 58:.1f} {y(fondo_b + proy / 2):.1f})">{texto_vuelta}</text>',
         f'<text x="{x(grueso + 8):.1f}" y="{y(fondo_b) + 14:.1f}">90°</text>',
     ]
     vista_w = mx + largo * escala + 36
@@ -741,7 +759,7 @@ def _medidas_vuelta(datos: dict, esq: dict) -> str:
         '<div class="medidas-parte">'
         "<h4>Medidas del cajón 2</h4>"
         + _input_parte(datos, esq, "fondo_vuelta", "Grueso", "59 cm. Es el ancho de ese lado.", "590")
-        + _input_parte(datos, esq, "puerta_vuelta", "Puerta", "59 cm. Es el tablero, en la cara de adentro.", "590")
+        + _input_parte(datos, esq, "puerta_vuelta", "Puerta", "59 cm. Solo si el cajón 2 va sin cajones. Con cajones, el programa parte el frente.", "590")
         + "</div>"
     )
 
@@ -778,16 +796,24 @@ def _ficha_union_esquina(esq: dict) -> str:
         '<text x="180" y="118" text-anchor="middle" font-size="18" font-family="sans-serif">CAJÓN 2</text>'
         '<text x="430" y="118" text-anchor="middle" font-size="18" font-family="sans-serif">ESQUINERO</text>'
         '<text x="180" y="145" text-anchor="middle" font-size="15" font-family="sans-serif">'
-        f"{texto_cm(vuelta)} cm puerta · {texto_cm(alto)} cm alto</text>"
-        '<text x="430" y="145" text-anchor="middle" font-size="15" font-family="sans-serif">'
-        f"{texto_cm(profundidad)} cm profundo · SIN PUERTA</text>"
-        '</svg>'
-        '<div class="ficha-corte"><strong>UNIÓN:</strong>'
-        '<span>Compartir <b>zoclo de pino</b></span>'
-        '<span>Compartir <b>borde vertical</b></span>'
-        '<span>CaJón 2 <b>1 puerta</b></span>'
-        '<span>Esquinero <b>ciego, sin puerta</b></span>'
-        '</div></div>'
+        + (
+            f"{len(esq.get('frentes_vuelta') or [])} cajones · {texto_cm(alto)} cm alto</text>"
+            if esq.get("cajones")
+            else f"{texto_cm(vuelta)} cm puerta · {texto_cm(alto)} cm alto</text>"
+        )
+        + '<text x="430" y="145" text-anchor="middle" font-size="15" font-family="sans-serif">'
+        + f"{texto_cm(profundidad)} cm profundo · SIN PUERTA</text>"
+        + '</svg>'
+        + '<div class="ficha-corte"><strong>UNIÓN:</strong>'
+        + '<span>Compartir <b>zoclo de pino</b></span>'
+        + '<span>Compartir <b>borde vertical</b></span>'
+        + (
+            '<span>Cajón 2 <b>3 cajones</b></span>'
+            if esq.get("cajones")
+            else '<span>Cajón 2 <b>1 puerta</b></span>'
+        )
+        + '<span>Esquinero <b>ciego, sin puerta</b></span>'
+        + '</div></div>'
     )
 
 
@@ -810,6 +836,9 @@ def render_bajos(datos: dict, resultado: Resultado) -> str:
     modo = datos.get("fondo_modo") or "clavado"
     clavado = "checked" if modo != "ranura" else ""
     ranura = "checked" if modo == "ranura" else ""
+    con_cajones = str(datos.get("cajones") or "no").strip().lower() in ("si", "sí")
+    marca_cajon_si = "checked" if con_cajones else ""
+    marca_cajon_no = "" if con_cajones else "checked"
     distribucion = datos.get("distribucion") or "l"
 
     def marca(valor):
@@ -857,7 +886,11 @@ def render_bajos(datos: dict, resultado: Resultado) -> str:
                 ),
                 _parte(
                     "3. Cajón 2",
-                    "Módulo separado de la vuelta, con una puerta y el fijo de la punta. Se une al esquinero sin repetir el lateral común.",
+                    (
+                        "Tres frentes planos sobre correderas. El programa parte el alto. La tarja sigue con dos puertas y el esquinero sigue ciego."
+                        if esq_med.get("cajones")
+                        else "Módulo separado de la vuelta, con una puerta y el fijo de la punta. Se une al esquinero sin repetir el lateral común."
+                    ),
                     por_modulo["vuelta"],
                     "vuelta",
                     "",
@@ -881,13 +914,36 @@ def render_bajos(datos: dict, resultado: Resultado) -> str:
         pino_compra = ceil(pino_mm * 1.1 / 1000)
         puertas = sum(p.cantidad for p in resultado.piezas if p.nombre.startswith("Puerta"))
         esq = resultado.esquema
+        if esq.get("cajones"):
+            n_cajones = len(esq.get("frentes_vuelta") or []) or 3
+            armado = f"""
+            <section>
+              <h3>Armar los cajones del cajón 2</h3>
+              <ul>
+                <li>Son {n_cajones} cajones de frente plano. El programa ya partió el alto.</li>
+                <li>Cada caja lleva dos laterales, una cara y una trasera. El canto de esas tablas va arriba. Van 8 confirmat por caja. Es una cuenta de armado, no una norma.</li>
+                <li>El fondo de {texto_cm(datos.get("fondo_esp") or 3)} cm se clava por dentro, {texto_cm(2)} cm holgado. No entra en el JSON de la melamina.</li>
+                <li>{n_cajones} pares de correderas telescópicas de {texto_cm(esq.get("corredera") or 0)} cm. Deja {texto_cm(esq.get("holgura_corredera") or 0)} cm entre la caja y el lateral del mueble, de cada lado.</li>
+                <li>El frente se atornilla a la cara de la caja y cubre el frente del módulo.</li>
+                <li>Frentes planos. La jaladera se compra; no se corta.</li>
+                <li>La tarja se queda con dos puertas. El esquinero se queda ciego. El zócalo de pino no se quita.</li>
+              </ul>
+            </section>
+            """
+            nota_confirmat = "Del cuerpo, más 8 por cada caja de cajón. Es una cuenta de armado, no una norma."
+            nota_jaladera = f"<li>{puertas} jaladeras, una por puerta de la tarja.</li><li>Frentes planos. La jaladera se compra; no se corta.</li>"
+        else:
+            armado = ""
+            nota_confirmat = "Es una cuenta de armado, no una norma."
+            nota_jaladera = f"<li>{puertas} jaladeras, una por puerta.</li>"
         hoja = f"""
         <section class="hoja" id="resultado">
           <header class="hoja-cabeza">
             <div>
               <p class="kicker">Despiece para la maderería</p>
               <h2>{proyecto}</h2>
-              <p>La hoja va por partes. Primero el zoclo: dos marcos de pino que forman la L, con sus refuerzos. Después el cajón 1, el de la tarja. Después el cajón 2, el de la vuelta. Al final el esquinero, sin puerta. Toca una fila o el dibujo para ver qué tabla es.</p>
+              <p>La hoja va por partes. Primero el zoclo: dos marcos de pino que forman la L, con sus refuerzos. Después el cajón 1, el de la tarja. Después el cajón 2, el de la vuelta{", con tres cajones" if esq.get("cajones") else ""}. Al final el esquinero, sin puerta. Toca una fila o el dibujo para ver qué tabla es.</p>
+              <p><button type="button" class="mandar" data-plano="json" title="Baja el despiece de esta hoja">Despiece .json</button></p>
             </div>
             <p class="exterior">Planta<br><strong>{texto_cm(esq["ancho"])} × {texto_cm(esq["fondo_total"])} cm</strong></p>
           </header>
@@ -909,13 +965,14 @@ def render_bajos(datos: dict, resultado: Resultado) -> str:
               <h3>Herraje, aparte del tablero</h3>
               <ul>
                 <li>{resultado.bisagras} bisagras de cazoleta de 35 mm, cierre suave.</li>
-                <li>{puertas} jaladeras, una por puerta.</li>
-                <li>Unos {resultado.confirmat} tornillos confirmat de 7 × 50 mm, más tarugos, para los cajones. Es una cuenta de armado, no una norma.</li>
+                {nota_jaladera}
+                <li>Unos {resultado.confirmat} tornillos confirmat de 7 × 50 mm, más tarugos, para los cajones. {nota_confirmat}</li>
                 <li>Tornillos para madera, para armar los marcos de pino.</li>
                 <li>Tapas de tornillo {color}.</li>
               </ul>
               <p class="nota">La cubierta no entra en este corte. En Home Depot Coapa del Hueso y Coapa Miramontes hay cubrecanto y tapas de tornillo. Las bisagras se consiguen en la maderería o en una ferretería de herraje.</p>
             </section>
+            {armado}
           </div>
           <ul class="avisos">
             {''.join(f'<li>{escape(a)}</li>' for a in resultado.avisos)}
@@ -1040,6 +1097,12 @@ def render_bajos(datos: dict, resultado: Resultado) -> str:
           <label><input type="radio" name="fondo_modo" value="clavado" {clavado}> Clavado por detrás</label>
           <label><input type="radio" name="fondo_modo" value="ranura" {ranura}> Metido en ranura</label>
         </div>
+        <div class="radios">
+          <strong>Cajón 2</strong>
+          <label><input type="radio" name="cajones" value="no" {marca_cajon_no}> Sin cajones</label>
+          <label><input type="radio" name="cajones" value="si" {marca_cajon_si}> Con cajones</label>
+        </div>
+        <p class="pista">Sin cajones: una puerta y el fijo de la punta. Con cajones: tres frentes planos sobre correderas. El programa parte el alto. La tarja sigue con dos puertas. El esquinero sigue ciego. El zócalo no se quita.</p>
         <p class="pista">El largo de los módulos, el fondo de cada tramo, las puertas y el zoclo se ajustan en las secciones 5 a 8.</p>
       </fieldset>
       <div class="acciones">
@@ -1120,7 +1183,7 @@ CAMPOS_LAVA = (
 
 LAVA = {
     "proyecto": "Lavavajillas con entrepaños",
-    "color": "Blanco Frosty",
+    "color": "Arauco Melamina - Turmalina - MDF",
     "alto": str(LAVA_ALTO_MUEBLE),
     "hueco_ancho": "610",
     "hueco_alto": str(LAVA_HUECO_ALTO),
@@ -1128,7 +1191,7 @@ LAVA = {
     "espesor": "16",
     "fondo_esp": "3",
     "repisa_fondo": "",
-    "repisas": "2",
+    "repisas": "4",
     "posiciones": "",
     "medidas": "",
 }
@@ -1230,51 +1293,79 @@ def _svg_corte(piezas: list) -> str:
     hojas = cortes_lavavajillas(piezas)
     if not hojas:
         return ""
+    util_l = HOJA_LARGO - REFILO_HOJA
+    util_a = HOJA_ANCHO - REFILO_HOJA
     nombres = {
-        "Lateral lavavajillas": "Lateral",
         "Lateral": "Lateral",
-        "Techo lavavajillas": "Techo hueco",
-        "Techo entrepaños": "Techo arriba",
+        "Techo hueco": "Techo hueco",
+        "Techo arriba": "Techo arriba",
         "Entrepaño": "Entrepaño",
     }
-    bloques = ['<p class="pista">Así caen en la hoja de 122 × 244 cm. La raya es el frente.</p>']
+    numeros = {
+        "Lateral": "1",
+        "Techo hueco": "2",
+        "Techo arriba": "3",
+        "Entrepaño": "4",
+    }
+    ox, oy = 90, 150
+    bloques = [
+        '<p class="pista">Así caen en la placa de 122 × 244 cm. El refilo deja 121 × 243 cm. '
+        'La sierra es de 0.5 cm. El lateral va arriba y lo demás en la fila de abajo.</p>'
+    ]
     for indice, hoja in enumerate(hojas, start=1):
         figs = [
-            f'<text x="12" y="52" font-size="48" font-weight="700">Hoja {indice}</text>',
-            '<rect x="70" y="80" width="1220" height="2440" fill="#e4e6e8" stroke="#1c1915" stroke-width="4"/>',
+            f'<text x="24" y="64" font-size="52" font-weight="700">Hoja {indice}</text>',
+            f'<text x="24" y="118" font-size="32">1 de {texto_cm(HOJA_LARGO)} x {texto_cm(HOJA_ANCHO)} cm. Placa entera.</text>',
+            f'<defs><pattern id="raya{indice}" width="22" height="22" patternUnits="userSpaceOnUse">'
+            f'<path d="M0 22 L22 0" stroke="#b7b1a8" stroke-width="2"/></pattern></defs>',
+            f'<rect x="{ox}" y="{oy}" width="{util_l}" height="{util_a}" fill="#eceae6" stroke="#6e675f" stroke-width="8"/>',
         ]
+        fila = [pieza for pieza in hoja if pieza["y"] == 0 and not str(pieza["nombre"]).startswith("Lateral")]
+        if fila:
+            fin = max(pieza["x"] + pieza["w"] for pieza in fila)
+            alto_fila = max(pieza["h"] for pieza in fila)
+            if util_l - fin > 40:
+                figs.append(
+                    f'<rect x="{ox + fin}" y="{oy + util_a - alto_fila}" width="{util_l - fin}" height="{alto_fila}" fill="url(#raya{indice})"/>'
+                )
         for pieza in hoja:
-            x = 70 + pieza["x"]
-            y = 80 + (2440 - pieza["y"] - pieza["h"])
+            x = ox + pieza["x"]
+            y = oy + util_a - pieza["y"] - pieza["h"]
             w, h = pieza["w"], pieza["h"]
             nombre = nombres.get(pieza["nombre"], pieza["nombre"])
-            medida = f"{texto_cm(max(w, h))} x {texto_cm(min(w, h))}"
+            numero = numeros.get(pieza["nombre"], "")
             figs.append(
-                f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#ffffff" stroke="#1c1915" stroke-width="4"/>'
+                f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#ffffff" stroke="#1d4e9e" stroke-width="6" stroke-dasharray="10 8"/>'
             )
-            figs.append(f'<text x="{x + 18}" y="{y + 64}" font-size="40" font-weight="700">{nombre}</text>')
-            figs.append(f'<text x="{x + 18}" y="{y + 112}" font-size="32">{medida}</text>')
-            if pieza["frente"] == "lado":
+            if numero and w > 80 and h > 70:
+                figs.append(f'<text x="{x + 16}" y="{y + 48}" font-size="36">({numero})</text>')
+            if w > 180 and h > 120:
                 figs.append(
-                    f'<line x1="{x + w}" y1="{y + 12}" x2="{x + w}" y2="{y + h - 12}" stroke="#8c3b2a" stroke-width="8"/>'
+                    f'<text x="{x + w / 2:.0f}" y="{y + h / 2:.0f}" text-anchor="middle" font-size="42" font-weight="700">{nombre}</text>'
                 )
-            else:
+            if w > 120:
                 figs.append(
-                    f'<line x1="{x + 12}" y1="{y + h}" x2="{x + w - 12}" y2="{y + h}" stroke="#8c3b2a" stroke-width="8"/>'
+                    f'<text x="{x + w / 2:.0f}" y="{y + h - 18}" text-anchor="middle" font-size="36">{texto_cm(w)}</text>'
                 )
-        derechos = [pieza for pieza in hoja if pieza["x"] > 0]
-        if derechos:
-            tope = max(pieza["y"] + pieza["h"] for pieza in derechos)
-            if 2440 - tope > 200:
-                sx = 70 + derechos[0]["x"] + 24
-                sy = 80 + (2440 - tope) / 2
-                figs.append(f'<text x="{sx:.0f}" y="{sy:.0f}" font-size="40" fill="#5c5348">sobra</text>')
+            if h > 80:
+                figs.append(
+                    f'<text x="{x + w - 16}" y="{y + h / 2:.0f}" text-anchor="end" font-size="36">{texto_cm(h)}</text>'
+                )
+        figs.append(
+            f'<text x="{ox + util_l / 2:.0f}" y="{oy + util_a + 56}" text-anchor="middle" font-size="32">'
+            f'{texto_cm(HOJA_LARGO)} - {texto_cm(REFILO_HOJA)} = {texto_cm(util_l)}</text>'
+        )
+        figs.append(
+            f'<text x="{ox + util_l + 24}" y="{oy + util_a / 2:.0f}" font-size="32">'
+            f'{texto_cm(HOJA_ANCHO)} - {texto_cm(REFILO_HOJA)} = {texto_cm(util_a)}</text>'
+        )
         bloques.append(
-            f'<svg viewBox="0 0 1400 2580" role="img" aria-label="Hoja {indice} del corte">'
+            f'<svg viewBox="0 0 2860 1560" role="img" aria-label="Hoja {indice} del corte">'
             + "".join(figs)
             + "</svg>"
         )
     return "".join(bloques)
+
 
 
 def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
@@ -1287,7 +1378,7 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
         repisa_auto = True
     repisa_marca = ' data-auto="1"' if repisa_auto else ""
     repisa_visible = escape(_cm_visible(repisa_src))
-    repisas_visible = escape(str(datos.get("repisas") or "2"))
+    repisas_visible = escape(str(datos.get("repisas") or "4"))
     pos_src = str(datos.get("posiciones") or "")
     pos_auto = False
     if resultado.listo and pos_src.strip() == "":
@@ -1296,7 +1387,7 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
     pos_marca = ' data-auto="1"' if pos_auto else ""
     pos_visible = escape(pos_src)
     if resultado.listo:
-        cajon = [p for p in resultado.piezas if p.nombre in ("Lateral lavavajillas", "Techo lavavajillas")]
+        cajon = [p for p in resultado.piezas if p.nombre in ("Lateral", "Techo hueco")]
         arriba = [p for p in resultado.piezas if p not in cajon]
         partes = _parte(
             "Cajón del lavavajillas",
@@ -1312,7 +1403,6 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
             con_ojo=False,
         )
         canto_m = resultado.canto_mm / 1000
-        canto_compra = ceil(resultado.canto_mm * 1.1 / 1000)
         esq = resultado.esquema
         hoja = f"""
         <section class="hoja" id="resultado">
@@ -1321,7 +1411,8 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
               <p class="kicker">Despiece para el carpintero</p>
               <h2>{proyecto}</h2>
               <p><button type="button" class="mandar" data-carpintero="lavavajillas">Mandar a carpintero</button>
-              <button type="button" class="mandar" data-carpintero="corte">Corte de maderería</button></p>
+              <button type="button" class="mandar" data-carpintero="corte">Corte de maderería</button>
+              <button type="button" class="mandar" data-plano="json" title="Baja el despiece de esta hoja">Despiece .json</button></p>
               <p>Mueble de {texto_cm(esq["alto"])} cm. Hueco del lavavajillas {texto_cm(esq["hueco_ancho"])} × {texto_cm(esq["hueco_alto"])} × {texto_cm(esq["fondo"])} cm. Arriba, {esq["repisas"]} entrepaños a {texto_cm(esq["fondo_repisa"])} cm de fondo, en alturas distintas. El aparato no se corta.</p>
             </div>
             <p class="exterior">Ancho exterior<br><strong>{texto_cm(resultado.ancho_exterior)} cm</strong></p>
@@ -1334,9 +1425,9 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
             <section>
               <h3>Se lo pides a la maderería</h3>
               <ul>
-                <li>{resultado.tableros_15} tableros de melamina {color} de {_cm_visible(datos.get("espesor"))} cm, hoja {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm. Modelo 717863: aglomerado recubierto, acabado mate liso. Pide la hoja completa, sin orillas recortadas.</li>
+                <li>{resultado.tableros_15} placas de {color}, de {_cm_visible(datos.get("espesor"))} cm, enteras de {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm. Tienen veta. El corte descuenta {texto_cm(REFILO_HOJA)} cm de refilo y no gira las piezas.</li>
                 <li>{resultado.tableros_fondo} tablero de {_cm_visible(datos.get("fondo_esp"))} cm para el respaldo de los entrepaños. Detrás del lavavajillas no lleva.</li>
-                <li>{canto_m:.2f} m de canto {color}. Pide {canto_compra} m para que alcance el desperdicio. Lo enchapán ahí. El canto va en el frente de los laterales, de los techos y de los entrepaños.</li>
+                <li>{canto_m:.2f} m de tapacanto de 0.45 mm. Pide {ceil(resultado.canto_mm / 1000)} m. Va en los cuatro lados de los laterales, de los techos y de los entrepaños. El respaldo no lleva.</li>
                 <li>El hoyo de {texto_cm(LAVA_HOYO)} cm no se hace en la maderería. Va en el lateral izquierdo, a {texto_cm(LAVA_HOYO_PISO)} cm del piso y a {texto_cm(LAVA_HOYO_ATRAS)} cm de atrás. Se barrena al armar.</li>
               </ul>
             </section>
@@ -1352,7 +1443,7 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
                 <li>Tapas de tornillo {color}.</li>
                 <li>Este mueble no lleva puertas, así que no se barrenan cazoletas.</li>
               </ul>
-              <p class="nota">La tabla de este mueble es el tablero de melamina de {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm y 16 mm, Blanco Frosty, modelo 717863. El cubrecanto de 16 mm queda al espesor del tablero. En Home Depot Coapa del Hueso y Coapa Miramontes hay cubrecanto y tapas de tornillo. Aquí no hay precio ni existencia.</p>
+              <p class="nota">La placa de este corte es Arauco Melamina Turmalina, de {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm, con veta. El mueble se arma en {_cm_visible(datos.get("espesor"))} cm. El tapacanto es de 0.45 mm en los cuatro lados. En Home Depot Coapa del Hueso y Coapa Miramontes hay cubrecanto y tapas de tornillo. Aquí no hay precio ni existencia.</p>
             </section>
           </div>
           <ul class="avisos">
@@ -1380,7 +1471,7 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
   <main>
     <header class="sitio">
       <h1>Muebles de melamina</h1>
-      <p class="intro">Cajón del lavavajillas LDP6810SS, con entrepaños arriba. El hueco de partida queda a {texto_cm(LAVA_HUECO_ALTO)} cm: el corte pide al menos {texto_cm(LAVA_CORTE_ALTO)}. El aparato se sienta en el piso, sin zócalo. Los entrepaños van sueltos y 0.2 cm más angostos que el hueco, para moverlos. La tabla es melamina Blanco Frosty de 16 mm, hoja de 122 × 244 cm, modelo 717863. Los laterales miden 244 cm, el largo completo de la hoja. Va aparte de la barra de 80 cm.</p>
+      <p class="intro">Cajón del lavavajillas LDP6810SS, con entrepaños arriba. El hueco de partida queda a {texto_cm(LAVA_HUECO_ALTO)} cm: el corte pide al menos {texto_cm(LAVA_CORTE_ALTO)}. El aparato se sienta en el piso, sin zócalo. Los entrepaños van sueltos y 0.2 cm más angostos que el hueco. La placa es de 122 × 244 cm y el refilo deja {texto_cm(LAVA_ALTO_MUEBLE)} cm de alto. Va aparte de la barra de 80 cm.</p>
       {_nav("lavavajillas")}
     </header>
     <div class="estudio">
@@ -1398,18 +1489,18 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
         <label>
           <span>Color</span>
           <input name="color" value="{color}">
-          <small>Blanco Frosty, modelo 717863. Acabado mate liso.</small>
+          <small>Arauco Melamina Turmalina, con veta, como en el pedido de corte.</small>
         </label>
-        {_campo(datos, 'alto', 'Alto del mueble', 'Del piso al techo, en cm. 244 es el largo completo de la hoja.')}
+        {_campo(datos, 'alto', 'Alto del mueble', f'Del piso al techo, en cm. {texto_cm(LAVA_ALTO_MUEBLE)} es la placa de {texto_cm(HOJA_LARGO)} cm menos {texto_cm(REFILO_HOJA)} cm de refilo.')}
         {_campo(datos, 'hueco_ancho', 'Ancho del hueco', 'Luz entre los laterales, en cm. El manual pide al menos 61.')}
         {_campo(datos, 'hueco_alto', 'Alto del hueco', f'Del piso al bajo del techo del lavavajillas, en cm. El corte pide al menos {texto_cm(LAVA_CORTE_ALTO)}. Este plano usa {texto_cm(LAVA_HUECO_ALTO)}.')}
         {_campo(datos, 'fondo', 'Fondo del cajón', 'Profundidad de los laterales, en cm. El manual pide al menos 61.')}
-        {_campo(datos, 'espesor', 'Espesor', '1.6 cm. Es el tablero de 16 mm del modelo 717863.')}
+        {_campo(datos, 'espesor', 'Espesor', '1.6 cm. El pedido de corte no cambia este espesor.')}
         {_campo(datos, 'fondo_esp', 'Espesor del respaldo', '0.3 cm. Solo va detrás de los entrepaños.')}
         <label>
           <span>Fondo de los entrepaños</span>
           <input name="repisa_fondo" value="{repisa_visible}" inputmode="decimal" step="0.1" autocomplete="off"{repisa_marca}>
-          <small>Vacío: sale de la tira que sobra al lado del lateral. Con el fondo de 61 cm esa tira es de 60.6 cm.</small>
+          <small>Vacío: 59.4 cm. Cabe en la fila de abajo del lateral, ya con refilo y sierra.</small>
         </label>
         <label>
           <span>Entrepaños</span>
@@ -1453,7 +1544,330 @@ def render_lavavajillas(datos: dict, resultado: Resultado) -> str:
 """
 
 
+CAMPOS_CM_NUEVO = (
+    "ancho",
+    "alto",
+    "fondo",
+    "espesor",
+    "fondo_esp",
+    "zoclo",
+    "zoclo_pie",
+    "pino_esp",
+    "holgura",
+)
+
+CAMPOS_NUEVO = (
+    "proyecto",
+    "color",
+    "ancho",
+    "alto",
+    "fondo",
+    "espesor",
+    "fondo_esp",
+    "zoclo",
+    "zoclo_pie",
+    "pino_esp",
+    "ref",
+    "holgura",
+    "fondo_modo",
+    "cajones",
+    "medidas",
+)
+
+NUEVO = {
+    "proyecto": "Mueble",
+    "color": "Blanco",
+    "ancho": "",
+    "alto": "",
+    "fondo": "",
+    "espesor": "15",
+    "fondo_esp": "3",
+    "zoclo": "100",
+    "zoclo_pie": "100",
+    "pino_esp": "20",
+    "ref": "4",
+    "holgura": "3",
+    "fondo_modo": "clavado",
+    "cajones": "si",
+    "medidas": "",
+}
+
+
+def datos_nuevo(query: dict) -> dict:
+    datos = dict(NUEVO)
+    for campo in CAMPOS_NUEVO:
+        if campo in query:
+            crudo = _texto_consulta(query, campo)
+            datos[campo] = cm_a_mm(crudo) if campo in CAMPOS_CM_NUEVO else crudo
+    return datos
+
+
+def _svg_nuevo(esq: dict) -> str:
+    ancho = max(int(esq.get("ancho") or 1), 1)
+    alto = max(int(esq.get("alto") or 1), 1)
+    zoclo = int(esq.get("zoclo") or 0)
+    escala = 280 / alto
+    mx, my = 36, 28
+
+    def x(mm):
+        return mx + mm * escala
+
+    def y(mm):
+        return my + (alto - mm) * escala
+
+    partes = [
+        f'<rect x="{x(0):.1f}" y="{y(alto):.1f}" width="{ancho * escala:.1f}" height="{alto * escala:.1f}" class="caja"/>',
+        f'<rect x="{x(0):.1f}" y="{y(zoclo):.1f}" width="{ancho * escala:.1f}" height="{zoclo * escala:.1f}" class="zoclo"/>',
+    ]
+    if esq.get("cajones"):
+        frentes = esq.get("frentes") or []
+        cursor = zoclo + 3
+        for alto_f in frentes:
+            partes.append(
+                f'<rect x="{x(8):.1f}" y="{y(cursor + int(alto_f)):.1f}" width="{(ancho - 16) * escala:.1f}" height="{int(alto_f) * escala:.1f}" class="puerta"/>'
+            )
+            cursor += int(alto_f) + 3
+    else:
+        puertas = esq.get("puertas") or []
+        if len(puertas) == 1:
+            partes.append(
+                f'<rect x="{x(8):.1f}" y="{y(alto):.1f}" width="{(ancho - 16) * escala:.1f}" height="{(alto - zoclo) * escala:.1f}" class="puerta"/>'
+            )
+        elif len(puertas) == 2:
+            corte = 8 + int(puertas[0])
+            partes.append(
+                f'<rect x="{x(8):.1f}" y="{y(alto):.1f}" width="{(ancho - 16) * escala:.1f}" height="{(alto - zoclo) * escala:.1f}" class="puerta"/>'
+            )
+            partes.append(
+                f'<line x1="{x(corte):.1f}" y1="{y(alto):.1f}" x2="{x(corte):.1f}" y2="{y(zoclo):.1f}" class="corte"/>'
+            )
+    partes.append(f'<text x="{x(ancho / 2):.1f}" y="{y(0) + 18:.1f}" text-anchor="middle">{texto_cm(ancho)} cm</text>')
+    partes.append(
+        f'<text x="{x(0) - 8:.1f}" y="{y(alto / 2):.1f}" text-anchor="middle" transform="rotate(-90 {x(0) - 8:.1f} {y(alto / 2):.1f})">{texto_cm(alto)} cm</text>'
+    )
+    vista_w = mx + ancho * escala + 24
+    vista_h = my + alto * escala + 28
+    return (
+        f'<svg viewBox="0 0 {vista_w:.0f} {vista_h:.0f}" role="img" aria-label="Frente del mueble">'
+        + "".join(partes)
+        + "</svg>"
+    )
+
+
+def render_nuevo(datos: dict, resultado: Resultado) -> str:
+    proyecto = escape(datos.get("proyecto") or "Mueble")
+    color = escape(datos.get("color") or "Blanco")
+    modo = datos.get("fondo_modo") or "clavado"
+    clavado = "checked" if modo != "ranura" else ""
+    ranura = "checked" if modo == "ranura" else ""
+    con_cajones = str(datos.get("cajones") or "si").strip().lower() in ("si", "sí")
+    marca_si = "checked" if con_cajones else ""
+    marca_no = "" if con_cajones else "checked"
+
+    if resultado.listo:
+        grupos = {"base": [], "cuerpo": [], "frente": []}
+
+        def modulo_de(nombre: str) -> str:
+            n = nombre.lower()
+            if n.startswith("zoclo"):
+                return "base"
+            if n.startswith("puerta") or n.startswith("frente") or "cajón" in n or "cajon" in n:
+                return "frente"
+            return "cuerpo"
+
+        for pieza in resultado.piezas:
+            grupos[modulo_de(pieza.nombre)].append(pieza)
+        esq = resultado.esquema
+        canto_m = resultado.canto_mm / 1000
+        canto_compra = ceil(resultado.canto_mm * 1.1 / 1000)
+        pino_mm = int(esq.get("pino_mm") or 0)
+        pino_compra = ceil(pino_mm * 1.1 / 1000) if pino_mm else 0
+        puertas = sum(p.cantidad for p in resultado.piezas if p.nombre.startswith("Puerta"))
+        if esq.get("cajones"):
+            n_cajones = len(esq.get("frentes") or []) or 3
+            armado = f"""
+            <section>
+              <h3>Armar</h3>
+              <ul>
+                <li>El zócalo de pino va atrás. Encima se sienta el cuerpo.</li>
+                <li>Laterales, piso y techo con confirmat. El fondo de {texto_cm(datos.get("fondo_esp") or 3)} cm se clava por detrás.</li>
+                <li>Son {n_cajones} cajones de frente plano. Cada caja lleva dos laterales, una cara y una trasera. El canto de esas tablas va arriba.</li>
+                <li>El fondo del cajón se clava por dentro, {texto_cm(2)} cm holgado. No entra en el JSON.</li>
+                <li>{n_cajones} pares de correderas telescópicas de {texto_cm(esq.get("corredera") or 0)} cm. Deja {texto_cm(esq.get("holgura_corredera") or 0)} cm por lado.</li>
+                <li>El frente se atornilla a la cara de la caja. Frentes planos. La jaladera se compra; no se corta.</li>
+              </ul>
+            </section>
+            """
+            herraje = f"""
+                <li>{n_cajones} pares de correderas telescópicas de {texto_cm(esq.get("corredera") or 0)} cm.</li>
+                <li>Frentes planos. La jaladera se compra; no se corta.</li>
+                <li>Unos {resultado.confirmat} tornillos confirmat de 7 × 50 mm, más tarugos. Del cuerpo, más 8 por caja. Es una cuenta de armado, no una norma.</li>
+            """
+        else:
+            armado = """
+            <section>
+              <h3>Armar</h3>
+              <ul>
+                <li>El zócalo de pino va atrás. Encima se sienta el cuerpo.</li>
+                <li>Laterales, piso, techo y entrepaño con confirmat. El fondo se clava por detrás.</li>
+                <li>La puerta tapa el frente. La cazoleta de 35 mm va en la puerta, a 10 cm de cada extremo.</li>
+              </ul>
+            </section>
+            """
+            herraje = f"""
+                <li>{resultado.bisagras} bisagras de cazoleta de 35 mm, cierre suave.</li>
+                <li>{puertas} jaladeras, una por puerta.</li>
+                <li>Unos {resultado.confirmat} tornillos confirmat de 7 × 50 mm, más tarugos. Es una cuenta de armado, no una norma.</li>
+            """
+        hoja = f"""
+        <section class="hoja" id="resultado">
+          <header class="hoja-cabeza">
+            <div>
+              <p class="kicker">Despiece para la maderería</p>
+              <h2>{proyecto}</h2>
+              <p>El programa partió este espacio. Primero el zócalo. Después el cuerpo. Al final el frente.</p>
+              <p><button type="button" class="mandar" data-plano="json" title="Baja el despiece de esta hoja">Despiece .json</button></p>
+            </div>
+            <p class="exterior">Exterior<br><strong>{texto_cm(esq["ancho"])} × {texto_cm(esq["fondo"])} × {texto_cm(esq["alto"])} cm</strong></p>
+          </header>
+          {_svg_nuevo(esq)}
+          <div class="partes">
+            {_parte("1. Zócalo", "Un marco de pino, atrás. Al frente queda el hueco del pie.", grupos["base"], "base", con_ojo=False)}
+            {_parte("2. Cuerpo", "Laterales, piso, techo y fondo. El entrepaño solo va si elegiste puertas.", grupos["cuerpo"], "cuerpo", con_ojo=False)}
+            {_parte("3. Frente", "Puertas o cajones sobre correderas. El programa ya partió las medidas.", grupos["frente"], "frente", con_ojo=False)}
+          </div>
+          <div class="compra">
+            <section>
+              <h3>Se lo pides a la maderería</h3>
+              <ul>
+                <li>{resultado.tableros_15} tableros de melamina {color} de {_cm_visible(datos.get("espesor"))} cm, hoja {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm. Es un estimado por área, con 15% de más.</li>
+                <li>{pino_mm / 1000:.2f} m de pino de {texto_cm(esq.get("pino_esp", 20))} × {texto_cm(esq["zoclo"])} cm. Pide {pino_compra} m. El pino no se cuenta en la melamina.</li>
+                <li>{resultado.tableros_fondo} tablero de {_cm_visible(datos.get("fondo_esp"))} cm para los fondos. Misma reserva.</li>
+                <li>{canto_m:.2f} m de canto {color}. Pide {canto_compra} m para el desperdicio. Lo enchapán ahí.</li>
+              </ul>
+            </section>
+            <section>
+              <h3>Herraje, aparte del tablero</h3>
+              <ul>
+                {herraje}
+                <li>Tornillos para madera, para armar el marco de pino.</li>
+                <li>Tapas de tornillo {color}.</li>
+              </ul>
+              <p class="nota">La cubierta no entra en este corte. En Home Depot Coapa del Hueso y Coapa Miramontes hay cubrecanto y tapas de tornillo.</p>
+            </section>
+            {armado}
+          </div>
+          <ul class="avisos">
+            {''.join(f'<li>{escape(a)}</li>' for a in resultado.avisos)}
+          </ul>
+        </section>
+        """
+    else:
+        mensajes = resultado.errores or resultado.avisos
+        titulo = "Así no se arma el despiece" if resultado.errores else "Mide el espacio"
+        hoja = (
+            f"<section class='espera' id='resultado'><h2>{titulo}</h2><ul>"
+            + "".join(f"<li>{escape(m)}</li>" for m in mensajes)
+            + "</ul></section>"
+        )
+
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Despiece de melamina</title>
+  <link rel="stylesheet" href="/estilo.css">
+</head>
+<body data-pieza="nuevo">
+  <main>
+    <header class="sitio">
+      <h1>Muebles de melamina</h1>
+      <p class="intro">Mide el hueco donde va el mueble: ancho, alto y fondo. El programa arma un mueble recto, moderno, con zócalo. Tú eliges si el frente son cajones sobre correderas o puertas.</p>
+      {_nav("nuevo")}
+    </header>
+    <div class="estudio">
+    <div class="trabajo">
+    <form id="plano" method="get" action="/">
+      <input type="hidden" name="pieza" value="nuevo">
+      <input type="hidden" name="medidas" value="{escape(datos.get("medidas", ""))}">
+      <h2 class="plano-titulo">Espacio vacío</h2>
+      <p class="pista">Estas tres medidas son el exterior del mueble. Déjalas vacías hasta que las midas.</p>
+      <fieldset class="grupo-medicion">
+        <legend>1. El espacio</legend>
+        <div class="rejilla">
+          {_campo(datos, "ancho", "Ancho", "De lado a lado, por fuera.")}
+          {_campo(datos, "alto", "Alto", "Del piso a la cara de arriba, antes de la cubierta.")}
+          {_campo(datos, "fondo", "Fondo", "De la pared hacia afuera. 55 a 60 cm en un bajo.")}
+        </div>
+      </fieldset>
+      <fieldset class="grupo-medicion">
+        <legend>2. Cómo se arma</legend>
+        <div class="rejilla">
+          <label>
+            <span>Nombre del proyecto</span>
+            <input name="proyecto" value="{proyecto}">
+            <small>Sale en la hoja que llevas a cortar.</small>
+          </label>
+          <label>
+            <span>Color</span>
+            <input name="color" value="{color}">
+            <small>Color visible de la melamina.</small>
+          </label>
+          {_campo(datos, "espesor", "Espesor de la melamina", "1.5 cm es el punto de partida.")}
+          {_campo(datos, "fondo_esp", "Espesor del fondo", "0.3 cm para el fondo clavado.")}
+          {_campo(datos, "zoclo", "Alto del zócalo", "10 cm. Va dentro del alto. No se quita.")}
+          {_campo(datos, "zoclo_pie", "Hueco del pie", "10 cm libres al frente. El marco va atrás.")}
+          {_campo(datos, "pino_esp", "Espesor del pino", "2 cm. El refuerzo lo resta dos veces.")}
+          {_campo(datos, "holgura", "Holgura del frente", "0.3 cm de aire entre frentes.")}
+        </div>
+        <div class="radios">
+          <strong>Fondo</strong>
+          <label><input type="radio" name="fondo_modo" value="clavado" {clavado}> Clavado por detrás</label>
+          <label><input type="radio" name="fondo_modo" value="ranura" {ranura}> Metido en ranura</label>
+        </div>
+        <div class="radios">
+          <strong>Frente</strong>
+          <label><input type="radio" name="cajones" value="no" {marca_no}> Sin cajones</label>
+          <label><input type="radio" name="cajones" value="si" {marca_si}> Con cajones</label>
+        </div>
+        <p class="pista">Con cajones: tres frentes planos sobre correderas. Sin cajones: una puerta, o dos si el frente pasa de 65 cm. El entrepaño solo va con puertas.</p>
+      </fieldset>
+      <div class="acciones">
+        <button type="submit">Armar despiece</button>
+        <button type="button" onclick="window.print()">Imprimir la hoja</button>
+      </div>
+    </form>
+    {hoja}
+    </div>
+    <aside class="vista">
+      <div class="vista-barra" id="vistas">
+        <button type="button" data-vista="frente">Frente</button>
+        <button type="button" data-vista="tres">Tres cuartos</button>
+        <button type="button" data-vista="lado">Lado</button>
+        <button type="button" id="editar" aria-pressed="false" title="Arrastra una cota para la proporción">Editar</button>
+      </div>
+      <canvas id="lienzo" aria-label="Vista del mueble"></canvas>
+      <label class="abrir">
+        <span>Abrir</span>
+        <input id="apertura" type="range" min="0" max="100" value="28">
+      </label>
+      <p id="ficha">Toca una tabla del dibujo o una fila del despiece.</p>
+      <p id="leyenda"></p>
+      <p class="pista">Escribe el ancho, el alto y el fondo. El dibujo sale cuando las tres tienen número. Arrastra para girar.</p>
+    </aside>
+    </div>
+  </main>
+  <script src="/vista.js"></script>
+</body>
+</html>
+"""
+
+
 def responder(query: dict, ejemplo: bool = False, pieza: str = "bajos") -> str:
+    if pieza == "nuevo":
+        datos = datos_nuevo(query)
+        return render_nuevo(datos, calcular_nuevo(datos))
     if pieza == "lavavajillas":
         datos = datos_lavavajillas(query)
         return render_lavavajillas(datos, calcular_lavavajillas(datos))

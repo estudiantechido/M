@@ -23,7 +23,9 @@ form, .hoja, .espera {
   border: 1px solid var(--linea);
   padding: 18px;
   margin-top: 18px;
+  min-width: 0;
 }
+.hoja { overflow-x: auto; }
 .rejilla {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -141,6 +143,7 @@ th { font-size: 12px; letter-spacing: 0.02em; }
   align-items: start;
   margin-top: 18px;
 }
+.trabajo { width: 100%; min-width: 0; }
 .vista {
   position: sticky;
   top: 12px;

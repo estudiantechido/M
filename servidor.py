@@ -1,10 +1,12 @@
 """Servidor local del despiece. Solo escucha en esta máquina."""
 
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from pagina import datos_bajos, datos_lavavajillas, responder
+from despiece import calcular_bajos, calcular_columna, calcular_lavavajillas, calcular_nuevo, pedido_madereria
+from pagina import datos_bajos, datos_de_consulta, datos_lavavajillas, datos_nuevo, responder
 from pdf_corte import pdf_corte
 from pdf_lava import pdf_lavavajillas
 from pdf_zoclo import pdf_zoclo
@@ -40,8 +42,47 @@ class Manejador(BaseHTTPRequestHandler):
             pieza = "columna"
         elif pedido == "lavavajillas":
             pieza = "lavavajillas"
+        elif pedido == "nuevo":
+            pieza = "nuevo"
         else:
             pieza = "bajos"
+        if url.path == "/" and query.get("json", [""])[0] == "1":
+            if pieza == "lavavajillas":
+                datos = datos_lavavajillas(query)
+                resultado = calcular_lavavajillas(datos)
+                nombre = "lavavajillas.json"
+            elif pieza == "columna":
+                ejemplo = url.path == "/ejemplo" or query.get("ejemplo", [""])[0] == "1"
+                datos = datos_de_consulta(query, ejemplo=ejemplo)
+                resultado = calcular_columna(datos)
+                nombre = "columna.json"
+            elif pieza == "nuevo":
+                datos = datos_nuevo(query)
+                resultado = calcular_nuevo(datos)
+                nombre = "mueble.json"
+            else:
+                datos = datos_bajos(query)
+                resultado = calcular_bajos(datos)
+                nombre = "bajos.json"
+            pedido = pedido_madereria(resultado, datos, pieza)
+            if pedido is None:
+                aviso = "Revisa las medidas.".encode("utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(aviso)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(aviso)
+                return
+            cuerpo = (json.dumps(pedido, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{nombre}"')
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(cuerpo)
+            return
         pedido_pdf = None
         if url.path == "/" and pieza == "lavavajillas" and query.get("corte", [""])[0] == "pdf":
             pedido_pdf = (pdf_corte(datos_lavavajillas(query)), "corte.pdf", "Revisa las medidas.".encode("utf-8"))

@@ -31,9 +31,9 @@ TABLERO = (0.93, 0.94, 0.95)
 HUECO = (0.86, 0.88, 0.90)
 
 NOMBRES = (
-    ("Lateral lavavajillas", "Laterales"),
-    ("Techo lavavajillas", "Techo del hueco"),
-    ("Techo entrepaños", "Techo de arriba"),
+    ("Lateral", "Laterales"),
+    ("Techo hueco", "Techo del hueco"),
+    ("Techo arriba", "Techo de arriba"),
     ("Entrepaño", "Entrepaños"),
     ("Respaldo entrepaños", "Respaldo"),
 )
@@ -159,9 +159,11 @@ def _pagina_corta(esq: dict, piezas: list, color: str, grueso: str) -> HojaPdf:
             y -= 15
         y -= 8
     y -= 4
-    pdf.texto(MARGEN, y, "Canto solo en el frente.", 13, "F2")
+    pdf.texto(MARGEN, y, "Canto en los cuatro lados.", 13, "F2")
     y -= 16
     pdf.texto(MARGEN, y, "Sí: laterales, techos y entrepaños.", 12, "F1")
+    y -= 16
+    pdf.texto(MARGEN, y, "Tapacanto de 0.45 mm.", 12, "F1")
     y -= 16
     pdf.texto(MARGEN, y, "No: el respaldo.", 12, "F1")
     y -= 18
@@ -225,7 +227,7 @@ def _medidas(clave: str, pieza) -> tuple[str, str]:
             f"{texto_cm(pieza.alto)} cm de alto.",
             f"{texto_cm(pieza.ancho)} cm de ancho. {grueso}",
         )
-    if clave == "Lateral lavavajillas":
+    if clave == "Lateral":
         return (
             f"{texto_cm(pieza.alto)} cm de alto.",
             f"{texto_cm(pieza.ancho)} cm de fondo. {grueso}",
@@ -332,7 +334,7 @@ def pdf_lavavajillas(datos: dict) -> bytes | None:
     resultado = calcular_lavavajillas(datos)
     if not resultado.listo:
         return None
-    color = str(datos.get("color") or "Blanco Frosty").strip() or "Blanco Frosty"
+    color = str(datos.get("color") or "Arauco Melamina - Turmalina - MDF").strip() or "Arauco Melamina - Turmalina - MDF"
     grueso = texto_cm(resultado.esquema["espesor"])
     paginas = [
         _pagina_corta(resultado.esquema, resultado.piezas, color, grueso),

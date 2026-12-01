@@ -34,6 +34,13 @@ ANCHO_MARCO = 500
 HUECO_PIE = 100
 # Cada extremo del marco queda 10 mm adentro del mueble.
 INSET_EXTREMO = 10
+# Cajón sobre corredera. 13 mm por lado es el aire del herraje, no una marca.
+# Los largos son los que se venden de 5 en 5 cm. 50 cm entra en un fondo de 59 cm.
+HOLGURA_CORREDERA = 13
+LARGOS_CORREDERA = (500, 450, 400, 350, 300)
+CAJONES_VUELTA = 3
+AIRE_FRENTE_CAJA = 20
+HOLGURA_FONDO_CAJA = 2
 CUERPO_HORNO_ANCHO = 798
 CUERPO_HORNO_ALTO = 595
 CUERPO_HORNO_FONDO = 525
@@ -134,6 +141,8 @@ def aplicar_medidas(datos: dict, piezas: list, avisos: list[str]) -> None:
             pieza.canto_mm = 2 * (alto + ancho)
         elif pieza.cantos.startswith("1 largo"):
             pieza.canto_mm = 2 * alto
+        elif pieza.cantos == "canto superior":
+            pieza.canto_mm = pieza.cantidad * alto
         elif pieza.cantos == "ninguno":
             pieza.canto_mm = 0
         if not pieza.material.startswith("Pino") and not pieza.cabe():
@@ -855,13 +864,15 @@ def calcular_bajos(datos: dict) -> Resultado:
     if errores or None in medidas:
         return Resultado(listo=False, errores=errores)
 
+    con_cajones = str(datos.get("cajones") or "no").strip().lower() in ("si", "sí")
+
     if espesor < 9 or espesor > 30:
         errores.append("El espesor del cuerpo queda fuera de 0.9 a 3 cm.")
     if fondo_esp < 2 or fondo_esp > 12:
         errores.append("El fondo tiene que quedar entre 0.2 y 1.2 cm.")
     if fondo_barra > HOJA_ANCHO or fondo_vuelta > HOJA_ANCHO:
         errores.append(f"Un fondo no cabe en el ancho de la hoja ({texto_cm(HOJA_ANCHO)} cm).")
-    if ancho_tarja > HOJA_ANCHO or puerta_vuelta > HOJA_ANCHO:
+    if ancho_tarja > HOJA_ANCHO or (not con_cajones and puerta_vuelta > HOJA_ANCHO):
         errores.append(f"Un frente no cabe en el ancho de la hoja ({texto_cm(HOJA_ANCHO)} cm).")
     if alto_barra > HOJA_LARGO:
         errores.append(f"El lateral de {texto_cm(alto_barra)} cm no cabe en el largo de la hoja ({texto_cm(HOJA_LARGO)} cm).")
@@ -873,7 +884,7 @@ def calcular_bajos(datos: dict) -> Resultado:
     alto_puerta = alto_barra - zoclo - 2 * holgura
     if alto_puerta < 120:
         errores.append("Las puertas quedan demasiado bajas. La barra no alcanza con el zoclo y la holgura.")
-    if puerta_vuelta < 120:
+    if not con_cajones and puerta_vuelta < 120:
         errores.append("La puerta de la vuelta queda demasiado angosta.")
 
     ancho_puertas = ancho_tarja - 3 * holgura
@@ -882,7 +893,7 @@ def calcular_bajos(datos: dict) -> Resultado:
     proyeccion = largo_vuelta - fondo_barra
     if proyeccion <= 2 * espesor:
         errores.append("La vuelta tiene que salir más allá del fondo de la tarja.")
-    elif puerta_vuelta + 2 * holgura > proyeccion:
+    elif not con_cajones and puerta_vuelta + 2 * holgura > proyeccion:
         errores.append(
             f"La puerta de {texto_cm(puerta_vuelta)} cm no cabe en el tramo de {texto_cm(proyeccion)} cm que sale la vuelta."
         )
@@ -981,8 +992,18 @@ def calcular_bajos(datos: dict) -> Resultado:
             f"Ya trae restados los dos espesores del marco. {texto_cm(marco_f)} - {texto_cm(grueso)} - {texto_cm(grueso)} = {texto_cm(largo_ref)}.",
         )
 
-    def caja(clave: str, ancho_ext: int, fondo: int, puertas: list[int], nota_lateral: str):
+    def caja(
+        clave: str,
+        ancho_ext: int,
+        fondo: int,
+        puertas: list[int],
+        nota_lateral: str,
+        entre: bool = True,
+        canto_frente: bool | None = None,
+    ):
         nonlocal bisagras
+        if canto_frente is None:
+            canto_frente = bool(puertas)
         interior = ancho_ext - 2 * espesor
         prof = fondo if modo == "clavado" else fondo - 10
         if prof < 100 or interior < 80:
@@ -995,15 +1016,16 @@ def calcular_bajos(datos: dict) -> Resultado:
             fondo,
             espesor,
             material,
-            "1 largo, el frente" if puertas else "ninguno",
-            (2 * alto_cajon) if puertas else 0,
+            "1 largo, el frente" if canto_frente else "ninguno",
+            (2 * alto_cajon) if canto_frente else 0,
             "alto del cajón × fondo",
             nota_lateral,
         )
         piezas_horizontales = [
             (f"Piso {clave}", nota_piso),
-            (f"Entrepaño {clave}", nota_entre),
         ]
+        if entre:
+            piezas_horizontales.append((f"Entrepaño {clave}", nota_entre))
         if clave != "tarja":
             piezas_horizontales.append((f"Techo {clave}", nota_techo))
         for nombre, nota in piezas_horizontales:
@@ -1142,26 +1164,136 @@ def calcular_bajos(datos: dict) -> Resultado:
         anchos_tarja,
         "Del zoclo a la cara de arriba. Se sienta sobre el zoclo del cajón 1. El canto va en el frente.",
     )
-    caja(
-        "vuelta",
-        proyeccion,
-        fondo_vuelta,
-        [puerta_vuelta],
-        "Módulo separado del esquinero. Del zoclo a la cara de arriba. Se une a él por un solo lateral común y comparte zoclo.",
-    )
-    if fijo >= 40:
-        agregar(
-            "Fijo vuelta",
-            1,
-            alto_puerta,
-            fijo,
-            espesor,
-            material,
-            "4 lados",
-            2 * (alto_puerta + fijo),
-            "alto × ancho",
-            "Tapa lo que la puerta de la vuelta no alcanza, en la punta. No lleva bisagra.",
+    corredera = 0
+    frentes_vuelta: list[int] = []
+    cajas_vuelta: list[int] = []
+    frente_ancho = 0
+    ancho_caja = 0
+
+    def armar_cajones_vuelta() -> None:
+        nonlocal corredera, frentes_vuelta, cajas_vuelta, frente_ancho, ancho_caja
+        interior = proyeccion - 2 * espesor
+        prof = fondo_vuelta if modo == "clavado" else fondo_vuelta - 10
+        ancho_caja = interior - 2 * HOLGURA_CORREDERA
+        if ancho_caja <= 2 * espesor + 80:
+            errores.append("El hueco de la vuelta no alcanza para la caja y el aire de la corredera.")
+            return
+        corredera = next((largo for largo in LARGOS_CORREDERA if largo <= prof), 0)
+        if not corredera:
+            errores.append("El fondo de la vuelta no alcanza para una corredera de 30 cm.")
+            return
+        frente_ancho = proyeccion - 2 * holgura
+        if frente_ancho < 120:
+            errores.append("El frente de los cajones queda demasiado angosto.")
+            return
+        hueco_frentes = alto_puerta - (CAJONES_VUELTA - 1) * holgura
+        if hueco_frentes < CAJONES_VUELTA * 80:
+            errores.append("El alto no alcanza para tres cajones.")
+            return
+        frentes_vuelta = _repartir(hueco_frentes, CAJONES_VUELTA)
+        cajas_vuelta = [alto_f - AIRE_FRENTE_CAJA for alto_f in frentes_vuelta]
+        if any(alto_c < 60 for alto_c in cajas_vuelta):
+            errores.append("La caja del cajón queda demasiado baja.")
+            return
+        if sum(cajas_vuelta) > alto_cajon - 2 * espesor:
+            errores.append("Las cajas no caben entre el piso y el techo del cajón 2.")
+            return
+        caja(
+            "vuelta",
+            proyeccion,
+            fondo_vuelta,
+            [],
+            "Módulo separado del esquinero. Del zoclo a la cara de arriba. Tres frentes planos cubren el frente. Se une a él por un solo lateral común y comparte zoclo.",
+            entre=False,
+            canto_frente=True,
         )
+        ancho_entre = ancho_caja - 2 * espesor
+        for nombre, alto_f, alto_c in zip(("bajo", "medio", "alto"), frentes_vuelta, cajas_vuelta):
+            agregar(
+                f"Frente {nombre} vuelta",
+                1,
+                alto_f,
+                frente_ancho,
+                espesor,
+                material,
+                "4 lados",
+                2 * (alto_f + frente_ancho),
+                "alto × ancho",
+                "Frente plano. Cubre la caja. La jaladera no se corta.",
+            )
+            agregar(
+                f"Lateral cajón {nombre} vuelta",
+                2,
+                corredera,
+                alto_c,
+                espesor,
+                material,
+                "canto superior",
+                2 * corredera,
+                "largo de la corredera × alto de la caja",
+                f"Deja {texto_cm(HOLGURA_CORREDERA)} cm por lado para la corredera de {texto_cm(corredera)} cm. El canto va arriba.",
+            )
+            nota_caja = "Va entre los laterales de la caja. El canto va arriba."
+            agregar(
+                f"Frente caja {nombre} vuelta",
+                1,
+                ancho_entre,
+                alto_c,
+                espesor,
+                material,
+                "canto superior",
+                ancho_entre,
+                "ancho entre laterales × alto de la caja",
+                nota_caja,
+            )
+            agregar(
+                f"Trasera caja {nombre} vuelta",
+                1,
+                ancho_entre,
+                alto_c,
+                espesor,
+                material,
+                "canto superior",
+                ancho_entre,
+                "ancho entre laterales × alto de la caja",
+                nota_caja,
+            )
+            agregar(
+                f"Fondo cajón {nombre} vuelta",
+                1,
+                corredera - 2 * espesor - 2 * HOLGURA_FONDO_CAJA,
+                ancho_entre - 2 * HOLGURA_FONDO_CAJA,
+                fondo_esp,
+                material_fondo,
+                "ninguno",
+                0,
+                "fondo × ancho, por dentro",
+                "Clavado por dentro, 0.2 cm holgado por lado. No entra en el JSON de la melamina.",
+            )
+
+    if con_cajones:
+        armar_cajones_vuelta()
+    else:
+        caja(
+            "vuelta",
+            proyeccion,
+            fondo_vuelta,
+            [puerta_vuelta],
+            "Módulo separado del esquinero. Del zoclo a la cara de arriba. Se une a él por un solo lateral común y comparte zoclo.",
+        )
+        if fijo >= 40:
+            agregar(
+                "Fijo vuelta",
+                1,
+                alto_puerta,
+                fijo,
+                espesor,
+                material,
+                "4 lados",
+                2 * (alto_puerta + fijo),
+                "alto × ancho",
+                "Tapa lo que la puerta de la vuelta no alcanza, en la punta. No lleva bisagra.",
+            )
     caja(
         "esquina",
         fondo_vuelta,
@@ -1196,11 +1328,19 @@ def calcular_bajos(datos: dict) -> Resultado:
         f"Cajón 1: cuerpo de 70 cm de alto sobre el zoclo de {texto_cm(zoclo)} cm. "
         "No lleva tablero superior; la cubierta va aparte. Dos puertas con melamina de 1.5 cm."
     )
-    avisos.append(
-        "Cajón 2 y esquinero: son dos módulos separados que se conectan entre sí. "
-        "Comparten el marco de pino, el borde de unión y la altura de 70 cm. "
-        "No se repite el lateral común; el esquinero queda ciego y el cajón 2 lleva una puerta."
-    )
+    if con_cajones:
+        avisos.append(
+            "Cajón 2 y esquinero: son dos módulos separados que se conectan entre sí. "
+            "Comparten el marco de pino, el borde de unión y la altura de 70 cm. "
+            "No se repite el lateral común. El esquinero queda ciego. "
+            "El cajón 2 lleva tres frentes planos sobre correderas."
+        )
+    else:
+        avisos.append(
+            "Cajón 2 y esquinero: son dos módulos separados que se conectan entre sí. "
+            "Comparten el marco de pino, el borde de unión y la altura de 70 cm. "
+            "No se repite el lateral común; el esquinero queda ciego y el cajón 2 lleva una puerta."
+        )
     if alto_puerta != 720:
         aviso_puerta = (
             f"Las puertas quedan de {texto_cm(alto_puerta)} cm de alto. "
@@ -1215,17 +1355,36 @@ def calcular_bajos(datos: dict) -> Resultado:
             f"El grueso de la vuelta ({texto_cm(fondo_vuelta)} cm) más el frente de la tarja ({texto_cm(ancho_tarja)} cm) "
             f"suman {texto_cm(suma)} cm. El despiece usa esa suma."
         )
-    if 0 < fijo < 40:
+    if not con_cajones and 0 < fijo < 40:
         avisos.append(
             f"El hueco que deja la puerta en la vuelta es de {texto_cm(fijo)} cm, menor de 4 cm, y no se corta un fijo."
         )
-    avisos.append(
-        f"La esquina es un cajón ciego, sin puerta. "
-        f"Va aparte porque la vuelta de {texto_cm(largo_vuelta)} cm no entra en una sola pieza de la hoja de {texto_cm(HOJA_ANCHO)} cm. "
-        f"La puerta de {texto_cm(puerta_vuelta)} cm queda en el tramo de {texto_cm(proyeccion)} cm, pegada a la esquina. "
-        "Por esa puerta se entra a la esquina si después se abre la unión."
-    )
-    avisos.append("El entrepaño va completo en los tres módulos. Si el sifón lo cruza, el recorte se hace al armar.")
+    if con_cajones:
+        altos = ", ".join(f"{texto_cm(n)} cm" for n in frentes_vuelta)
+        avisos.append(
+            f"Cajón 2: tres frentes planos de {texto_cm(frente_ancho)} cm de ancho, altos {altos}. "
+            f"La corredera mide {texto_cm(corredera)} cm. "
+            f"Cada lado deja {texto_cm(HOLGURA_CORREDERA)} cm. "
+            "La caja es 2 cm más baja que el frente. "
+            "El fondo de 0.3 cm va clavado por dentro. "
+            "La tarja sigue con dos puertas. Por los cajones no se entra al esquinero."
+        )
+        avisos.append("Frentes planos. La jaladera se compra; no se corta.")
+    else:
+        avisos.append(
+            f"La esquina es un cajón ciego, sin puerta. "
+            f"Va aparte porque la vuelta de {texto_cm(largo_vuelta)} cm no entra en una sola pieza de la hoja de {texto_cm(HOJA_ANCHO)} cm. "
+            f"La puerta de {texto_cm(puerta_vuelta)} cm queda en el tramo de {texto_cm(proyeccion)} cm, pegada a la esquina. "
+            "Por esa puerta se entra a la esquina si después se abre la unión."
+        )
+    if con_cajones:
+        avisos.append(
+            "El entrepaño va completo en la tarja y en el esquinero. "
+            "El cajón 2 no lleva entrepaño: lo ocupan los cajones. "
+            "Si el sifón lo cruza, el recorte se hace al armar."
+        )
+    else:
+        avisos.append("El entrepaño va completo en los tres módulos. Si el sifón lo cruza, el recorte se hace al armar.")
     avisos.append(
         f"La cubierta del dibujo queda a {texto_cm(alto_barra)} cm del piso y no se manda a cortar. La tarja dibujada tampoco."
     )
@@ -1287,7 +1446,7 @@ def calcular_bajos(datos: dict) -> Resultado:
         tableros_fondo=ceil(area_fondo * 1.15 / hoja) if area_fondo else 0,
         bisagras=bisagras,
         pistones=0,
-        confirmat=3 * (3 * 2 * 3),
+        confirmat=3 * (3 * 2 * 3) + (CAJONES_VUELTA * 8 if con_cajones else 0),
         esquema={
             "distribucion": distribucion,
             "alto": alto_barra,
@@ -1304,7 +1463,13 @@ def calcular_bajos(datos: dict) -> Resultado:
             "alto_puerta": alto_puerta,
             "puertas_tarja": anchos_tarja,
             "puerta_vuelta": puerta_vuelta,
-            "fijo": fijo if fijo >= 40 else 0,
+            "fijo": 0 if con_cajones else (fijo if fijo >= 40 else 0),
+            "cajones": con_cajones,
+            "frentes_vuelta": frentes_vuelta,
+            "frente_vuelta_ancho": frente_ancho,
+            "corredera": corredera,
+            "cajas_vuelta": cajas_vuelta,
+            "holgura_corredera": HOLGURA_CORREDERA if con_cajones else 0,
             "shelf_top": shelf_top,
             "interior_tarja": ancho_tarja - 2 * espesor,
             "interior_vuelta": proyeccion - 2 * espesor,
@@ -1339,7 +1504,7 @@ LAVA_HUECO_ALTO = 870
 LAVA_FONDO = 625
 LAVA_HUECO_ANCHO = 610
 LAVA_HUECO_FONDO = 610
-LAVA_ALTO_MUEBLE = 2440
+LAVA_ALTO_MUEBLE = 2430
 LAVA_HOLGURA_LADO = 2
 # Hileras para mover los entrepaños. 32 mm es el paso de sistema 32.
 # 37 mm es el retranqueo: la hilera de enfrente sale del canto frontal
@@ -1358,113 +1523,96 @@ LAVA_FONDO_LADO = (676, 681)
 LAVA_HOYO = 63
 LAVA_HOYO_PISO = 152
 LAVA_HOYO_ATRAS = 102
-SIERRA_HOJA = 4
+# La placa entra de 122 x 244 cm. El refilo le quita 1 cm a cada medida.
+# La sierra del corte se lleva 0.5 cm entre pieza y pieza.
+REFILO_HOJA = 10
+SIERRA_HOJA = 5
 
 
 def acomodar_melamina(alto: int, fondo: int, tablas: list[tuple[str, int, int]]) -> list[list[dict]]:
-    """Dos laterales a lo largo de la hoja. Lo demás cae en la tira de al lado.
+    """El lateral va a lo largo de la placa útil. Lo demás queda en una fila.
 
-    Cada pieza trae nombre, x, y, w, h en milímetros. y corre por los 244 cm.
-    Entre corte y corte queda la sierra. El primer número de la tabla es el
-    lado del frente.
+    La placa útil mide 243 x 121 cm. x corre por los 243 cm. y corre por
+    los 121 cm y empieza en la fila de abajo. El primer número de cada
+    tabla es el lado del frente.
     """
-    if alto > HOJA_LARGO or fondo > HOJA_ANCHO or alto <= 0 or fondo <= 0:
+    util_l = HOJA_LARGO - REFILO_HOJA
+    util_a = HOJA_ANCHO - REFILO_HOJA
+    if alto > util_l or fondo > util_a or alto <= 0 or fondo <= 0:
         return []
     hojas: list[list[dict]] = []
-    libres: list[dict] = []
+    fila_h = util_a - fondo - SIERRA_HOJA
+    hojas_fila: list[int] = []
 
-    def colocar(nombre: str, frente: int, fondo_pieza: int, hoja: int, x: int, y: int, w: int, h: int) -> None:
-        lado = "lado" if h == frente else "abajo"
-        hojas[hoja].append({
-            "nombre": nombre,
-            "x": x,
+    def lateral(indice: int, y: int) -> None:
+        hojas[indice].append({
+            "nombre": "Lateral",
+            "x": 0,
             "y": y,
-            "w": w,
-            "h": h,
-            "frente": lado,
+            "w": alto,
+            "h": fondo,
+            "frente": "lado",
         })
 
-    def poner(nombre: str, a: int, b: int) -> bool:
-        for k, libre in enumerate(libres):
-            wa, la = libre["w"], libre["h"]
-            opciones = []
-            if a <= wa and b <= la:
-                opciones.append((a, b))
-            if b <= wa and a <= la and (b, a) not in opciones:
-                opciones.append((b, a))
-            if not opciones:
-                continue
-            pw, pl = min(opciones, key=lambda lado: lado[1])
-            libres.pop(k)
-            x, y = libre["x"], libre["y"]
-            colocar(nombre, a, b, libre["hoja"], x, y, pw, pl)
-            if la - pl - SIERRA_HOJA > 0:
-                libres.insert(0, {
-                    "hoja": libre["hoja"],
-                    "x": x,
-                    "y": y + pl + SIERRA_HOJA,
-                    "w": wa,
-                    "h": la - pl - SIERRA_HOJA,
-                })
-            if wa - pw - SIERRA_HOJA > 0:
-                libres.insert(0, {
-                    "hoja": libre["hoja"],
-                    "x": x + pw + SIERRA_HOJA,
-                    "y": y,
-                    "w": wa - pw - SIERRA_HOJA,
-                    "h": pl,
-                })
-            return True
-        return False
-
-    if fondo * 2 + SIERRA_HOJA <= HOJA_ANCHO:
+    if fondo * 2 + SIERRA_HOJA <= util_a:
         hojas.append([])
-        colocar("Lateral", alto, fondo, 0, 0, 0, fondo, alto)
-        colocar("Lateral", alto, fondo, 0, fondo + SIERRA_HOJA, 0, fondo, alto)
-        inicio_tira = 2 * fondo + 2 * SIERRA_HOJA
-        sobra_w = HOJA_ANCHO - inicio_tira
-        if sobra_w > 0:
-            libres.append({
-                "hoja": 0,
-                "x": inicio_tira,
-                "y": 0,
-                "w": sobra_w,
-                "h": HOJA_LARGO,
-            })
-        sobra_l = HOJA_LARGO - alto - SIERRA_HOJA
-        if sobra_l > 0:
-            libres.append({"hoja": 0, "x": 0, "y": alto + SIERRA_HOJA, "w": HOJA_ANCHO, "h": sobra_l})
+        lateral(0, util_a - fondo)
+        lateral(0, util_a - 2 * fondo - SIERRA_HOJA)
+        fila_h = util_a - 2 * fondo - 2 * SIERRA_HOJA
+        hojas_fila = [0]
     else:
         hojas.append([])
         hojas.append([])
-        colocar("Lateral", alto, fondo, 0, 0, 0, fondo, alto)
-        colocar("Lateral", alto, fondo, 1, 0, 0, fondo, alto)
-        sobra_w = HOJA_ANCHO - fondo - SIERRA_HOJA
-        sobra_l = HOJA_LARGO - alto - SIERRA_HOJA
-        for indice in (0, 1):
-            if sobra_w > 0:
-                libres.append({
-                    "hoja": indice,
-                    "x": fondo + SIERRA_HOJA,
-                    "y": 0,
-                    "w": sobra_w,
-                    "h": HOJA_LARGO,
-                })
-            if sobra_l > 0:
-                libres.append({
-                    "hoja": indice,
-                    "x": 0,
-                    "y": alto + SIERRA_HOJA,
-                    "w": fondo,
-                    "h": sobra_l,
-                })
+        lateral(0, util_a - fondo)
+        lateral(1, util_a - fondo)
+        hojas_fila = [0, 1]
+    if fila_h <= 0:
+        return hojas
+    cursores = {indice: 0 for indice in hojas_fila}
+    hojas_libres: list[int] = []
+
+    def cabe_asi(a: int, b: int, alto_fila: int) -> bool:
+        # La base queda a lo largo de la veta. La altura no se gira.
+        return a <= util_l and 0 < b <= alto_fila
+
+    def colocar(indice: int, nombre: str, a: int, b: int, pw: int, ph: int) -> bool:
+        x0 = cursores[indice]
+        x = x0 if x0 == 0 else x0 + SIERRA_HOJA
+        if x + pw > util_l:
+            return False
+        hojas[indice].append({
+            "nombre": nombre,
+            "x": x,
+            "y": 0,
+            "w": pw,
+            "h": ph,
+            "frente": "abajo" if pw == a else "lado",
+        })
+        cursores[indice] = x + pw
+        return True
+
     for nombre, a, b in tablas:
-        if poner(nombre, a, b):
+        if cabe_asi(a, b, fila_h):
+            destinos = list(hojas_fila)
+        elif cabe_asi(a, b, util_a):
+            destinos = list(hojas_libres)
+        else:
+            continue
+        puesto = False
+        for indice in destinos:
+            if colocar(indice, nombre, a, b, a, b):
+                puesto = True
+                break
+        if puesto:
             continue
         hojas.append([])
         indice = len(hojas) - 1
-        libres.append({"hoja": indice, "x": 0, "y": 0, "w": HOJA_ANCHO, "h": HOJA_LARGO})
-        poner(nombre, a, b)
+        cursores[indice] = 0
+        if cabe_asi(a, b, fila_h):
+            hojas_fila.append(indice)
+        else:
+            hojas_libres.append(indice)
+        colocar(indice, nombre, a, b, a, b)
     return hojas
 
 
@@ -1554,7 +1702,7 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
     fondo_esp = _pedir(datos.get("fondo_esp"), "el espesor del respaldo", errores)
     repisas = _entero(datos.get("repisas"), "las repisas", errores)
     if repisas is None and not any("repisas" in e for e in errores):
-        repisas = 2
+        repisas = 4
     pedido_repisa = str(datos.get("repisa_fondo") or "").strip()
     fondo_repisa = _pedir(pedido_repisa, "el fondo de la repisa", errores) if pedido_repisa else None
     if errores or None in (alto, hueco_ancho, hueco_alto, fondo, espesor, fondo_esp, repisas):
@@ -1569,7 +1717,8 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
     if errores:
         return Resultado(listo=False, errores=errores, avisos=avisos)
 
-    tira = HOJA_ANCHO - fondo - SIERRA_HOJA
+    tira_libre = HOJA_ANCHO - REFILO_HOJA - fondo - SIERRA_HOJA
+    tira = tira_libre - 1 if tira_libre > 1 else tira_libre
     if fondo_repisa is None:
         fondo_repisa = min(fondo, tira) if tira > 0 else fondo
     if fondo_repisa <= 0:
@@ -1595,23 +1744,30 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
                 if pedido
                 else _repartir_hileras(repisas, hileras)
             )
+    if alto > HOJA_LARGO - REFILO_HOJA or fondo > HOJA_ANCHO - REFILO_HOJA:
+        errores.append(
+            f"La placa es de {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm. "
+            f"El refilo de {texto_cm(REFILO_HOJA)} cm deja "
+            f"{texto_cm(HOJA_ANCHO - REFILO_HOJA)} × {texto_cm(HOJA_LARGO - REFILO_HOJA)} cm. "
+            "Con estas medidas el lateral no entra en esa placa útil."
+        )
     if errores:
         return Resultado(listo=False, errores=errores, avisos=avisos)
 
     ancho_exterior = hueco_ancho + 2 * espesor
-    color = str(datos.get("color") or "Blanco Frosty").strip() or "Blanco Frosty"
+    color = str(datos.get("color") or "Arauco Melamina - Turmalina - MDF").strip() or "Arauco Melamina - Turmalina - MDF"
     material = f"Melamina {color} {texto_cm(espesor)} cm"
     material_fondo = f"Fondo {texto_cm(fondo_esp)} cm"
     piezas = [
         Pieza(
-            "Lateral lavavajillas",
+            "Lateral",
             2,
             alto,
             fondo,
             espesor,
             material,
-            "1 largo, el frente",
-            2 * alto,
+            "4 lados",
+            2 * 2 * (alto + fondo),
             "alto del piso al techo × fondo del cajón",
             "Sigue de una pieza hasta los entrepaños. En la cara de adentro, arriba del lavavajillas, "
             f"dos hileras de barrenos de 5 mm cada {texto_cm(PASO_ENTRE)} cm. "
@@ -1620,28 +1776,28 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
             "Ahí entran los soportes para mover los entrepaños. El lavavajillas se sienta en el piso: este mueble no lleva zoclo.",
         ),
         Pieza(
-            "Techo lavavajillas",
+            "Techo hueco",
             1,
             hueco_ancho,
             fondo_repisa,
             espesor,
             material,
-            "1 largo, el frente",
-            hueco_ancho,
+            "4 lados",
+            2 * (hueco_ancho + fondo_repisa),
             "ancho del hueco × fondo del entrepaño",
             f"Entre los laterales. La cara de abajo queda a {texto_cm(hueco_alto)} cm del piso. Cierra el hueco. "
             "El canto frontal va sellado. Si el aparato no trae barrera de vapor, pon cinta de aluminio en la cara de abajo. "
             f"El aparato se fija a este techo con escuadras. Usa tornillos que no atraviesen los {texto_cm(espesor)} cm.",
         ),
         Pieza(
-            "Techo entrepaños",
+            "Techo arriba",
             1,
             hueco_ancho,
             fondo_repisa,
             espesor,
             material,
-            "1 largo, el frente",
-            hueco_ancho,
+            "4 lados",
+            2 * (hueco_ancho + fondo_repisa),
             "ancho del hueco × fondo del entrepaño",
             f"Entre los laterales, hasta los {texto_cm(alto)} cm. Va fijo. Ancla este techo al muro con 2 escuadras. Los entrepaños de abajo no van fijos.",
         ),
@@ -1660,8 +1816,8 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
                 fondo_repisa,
                 espesor,
                 material,
-                "1 largo, el frente",
-                repisas * ancho_entre,
+                "4 lados",
+                repisas * 2 * (ancho_entre + fondo_repisa),
                 "ancho del entrepaño × fondo del entrepaño",
                 "No va con confirmat. "
                 f"Mide {texto_cm(ancho_entre)} cm de ancho, {texto_cm(hueco_ancho - ancho_entre)} cm menos que el hueco, para que suba y baje sin trabarse. "
@@ -1752,13 +1908,17 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
         "Esa medida no es la apertura del gabinete. La apertura sigue siendo "
         f"{texto_cm(LAVA_HUECO_FONDO)} cm de fondo."
     )
-    if alto == HOJA_LARGO:
+    if alto == HOJA_LARGO - REFILO_HOJA:
         avisos.append(
-            f"El lateral mide {texto_cm(alto)} cm, el largo completo de la hoja. No sobra largo para despuntar."
+            f"La placa mide {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm. "
+            f"El refilo de {texto_cm(REFILO_HOJA)} cm deja "
+            f"{texto_cm(HOJA_ANCHO - REFILO_HOJA)} × {texto_cm(HOJA_LARGO - REFILO_HOJA)} cm. "
+            f"El lateral se corta a {texto_cm(alto)} cm."
         )
-    elif alto < HOJA_LARGO:
+    elif alto < HOJA_LARGO - REFILO_HOJA:
         avisos.append(
-            f"El alto de {texto_cm(alto)} cm entra en la hoja de {texto_cm(HOJA_LARGO)} cm. Sobran {texto_cm(HOJA_LARGO - alto)} cm."
+            f"El alto de {texto_cm(alto)} cm entra en la placa útil de "
+            f"{texto_cm(HOJA_LARGO - REFILO_HOJA)} cm. Sobran {texto_cm(HOJA_LARGO - REFILO_HOJA - alto)} cm."
         )
     tablas = [
         (pieza.alto, pieza.ancho)
@@ -1769,9 +1929,9 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
     hojas = _hojas_lava(alto, fondo, tablas)
     if hojas == 2 and fondo_repisa < fondo:
         avisos.append(
-            f"Cada lateral de {texto_cm(alto)} × {texto_cm(fondo)} cm va en una hoja. "
-            f"Al lado queda una tira de {texto_cm(tira)} cm, ya descontando la sierra. "
-            f"Los entrepaños y los techos van a {texto_cm(fondo_repisa)} cm de fondo para caber en esa tira. "
+            f"Cada lateral de {texto_cm(alto)} × {texto_cm(fondo)} cm va a lo largo de una placa. "
+            f"Abajo queda una fila. La tira útil mide {texto_cm(tira_libre)} cm, ya con refilo y sierra. "
+            f"Los techos y los entrepaños van a {texto_cm(fondo_repisa)} cm de fondo. "
             f"El corte sale en 2 hojas de {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm."
         )
     elif hojas:
@@ -1808,8 +1968,10 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
     )
     if tira > 0:
         avisos.append(
-            f"Confirma que la hoja llegue completa, de {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm, sin orillas ya recortadas. "
-            f"En el ancho no sobra: {texto_cm(fondo)} + {texto_cm(SIERRA_HOJA)} + {texto_cm(tira)} = {texto_cm(fondo + SIERRA_HOJA + tira)}."
+            f"La placa entra de {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm. "
+            f"El corte le quita {texto_cm(REFILO_HOJA)} cm de refilo y la sierra es de {texto_cm(SIERRA_HOJA)} cm. "
+            f"En el ancho: {texto_cm(fondo)} + {texto_cm(SIERRA_HOJA)} + {texto_cm(tira)} = "
+            f"{texto_cm(fondo + SIERRA_HOJA + tira)}, y la placa útil mide {texto_cm(HOJA_ANCHO - REFILO_HOJA)}."
         )
     avisos.append(
         "Va a no más de 3.65 m del fregadero, para que el desagüe alcance. "
@@ -1824,8 +1986,15 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
             f"La hilera de enfrente va a {texto_cm(INSET_ENTRE)} cm del canto frontal del lateral. "
             f"La de atrás va a {texto_cm(INSET_ENTRE)} cm del canto de atrás del entrepaño, sobre el fondo de la tabla."
         )
+    avisos.append(
+        "La placa trae veta a lo largo de los 244 cm. "
+        "La base de cada pieza va en ese sentido y no se gira."
+    )
     avisos.append("El lavavajillas no se manda a cortar.")
-    avisos.append("Estas medidas son del tablero. El canto suma aparte, cerca de 0.1 cm por lado.")
+    avisos.append(
+        "El tapacanto es de 0.45 mm y va en los cuatro lados de laterales, techos y entrepaños. "
+        "Estas medidas son del tablero, antes del canto. El respaldo no lleva canto."
+    )
 
     aplicar_medidas(datos, piezas, avisos)
     area = 0
@@ -1862,5 +2031,541 @@ def calcular_lavavajillas(datos: dict) -> Resultado:
             "soportes": 4 * repisas,
             "hojas": hojas,
             "fondo_esp": fondo_esp,
+        },
+    )
+
+
+# El archivo de la maderería guarda el espesor del catálogo en 0.
+# El tablero sigue midiendo 1.6 cm o 1.5 cm: eso no se escribe aquí.
+# 240 marca los cuatro lados con tapa_mel. El nibble bajo es tapa_abs y queda en 0.
+# Con la base en horizontal: 16 arriba, 32 abajo, 64 izquierda, 128 derecha.
+_CANTO_ARRIBA = 16
+_CANTO_ABAJO = 32
+_CANTO_CUATRO = 16 + 32 + 64 + 128
+_PLACA_TURMALINA = "Arauco Melamina - Turmalina - MDF"
+_PROYECTO = {
+    "lavavajillas": "lavavajillas",
+    "bajos": "bajos",
+    "columna": "columna",
+    "nuevo": "mueble",
+}
+_TITULO = {
+    "lavavajillas": "Lavavajillas con entrepaños",
+    "bajos": "Barra en L",
+    "columna": "Columna horno Teka HLF 824 G",
+    "nuevo": "Mueble",
+}
+
+
+def _tapacantos(cantos: str) -> int:
+    if cantos == "4 lados":
+        return _CANTO_CUATRO
+    if cantos.startswith("1 largo"):
+        return _CANTO_ABAJO
+    if cantos == "canto superior":
+        return _CANTO_ARRIBA
+    return 0
+
+
+def pedido_madereria(resultado: Resultado, datos: dict, pieza: str) -> dict | None:
+    """El JSON que abre el optimizador, con el despiece de esta hoja.
+
+    Entra la melamina del cuerpo. El pino y el fondo de 3 mm van en otra placa.
+    El lavavajillas Turmalina reusa el catálogo del pedido ya hecho.
+    """
+    if not resultado.listo:
+        return None
+    color = str(datos.get("color") or "").strip()
+    if not color:
+        color = _PLACA_TURMALINA if pieza == "lavavajillas" else "Blanco"
+    catalogo = color == _PLACA_TURMALINA
+    escrito = str(datos.get("proyecto") or "").strip()
+    proyecto = _PROYECTO.get(pieza, pieza) if escrito in ("", _TITULO.get(pieza, "")) else escrito
+    if catalogo:
+        placa = {
+            "id": 280723,
+            "base": HOJA_LARGO,
+            "altura": HOJA_ANCHO,
+            "espesor": 0,
+            "descripcion": _PLACA_TURMALINA,
+            "veta": True,
+            "codigo": "247",
+        }
+        tapa = {
+            "id": 256566,
+            "espesor": 0,
+            "descripcion": "Tapacanto 0.45mm",
+            "codigo": "1",
+        }
+        sucursal_aux = 426
+    else:
+        placa = {
+            "id": 0,
+            "base": HOJA_LARGO,
+            "altura": HOJA_ANCHO,
+            "espesor": 0,
+            "descripcion": color,
+            "veta": False,
+            "codigo": "",
+        }
+        tapa = {"id": 0, "espesor": 0, "descripcion": "", "codigo": ""}
+        sucursal_aux = -1
+    cortes = []
+    for pieza_corte in resultado.piezas:
+        if not pieza_corte.material.startswith("Melamina"):
+            continue
+        cortes.append({
+            "id": len(cortes),
+            "cantidad": pieza_corte.cantidad,
+            "base": pieza_corte.alto,
+            "altura": pieza_corte.ancho,
+            "descripcion": pieza_corte.nombre,
+            "rota": False,
+            "tapacantos": _tapacantos(pieza_corte.cantos),
+            "mecanizados": [],
+        })
+    return {
+        "placa": placa,
+        "tapa_mel": dict(tapa),
+        "tapa_abs": dict(tapa),
+        "proyecto": proyecto,
+        "vendedor": "",
+        "direccion": "",
+        "notes": "",
+        "despachar": False,
+        "email_aux": "",
+        "multi_ped_id": -1,
+        "multi_ped_len": 1,
+        "modificado": False,
+        "sucursal_id": -1,
+        "sucursal_aux_id": sucursal_aux,
+        "cortes": cortes,
+        "mecxcorte": [],
+        "planilla_vid": "",
+        "stock": [],
+        "opcion_opt": 0,
+    }
+
+
+def calcular_nuevo(datos: dict) -> Resultado:
+    """Un mueble recto, desde el espacio medido.
+
+    Quien mide escribe ancho, alto y fondo. El programa parte el frente:
+    puertas si el frente es corto, dos puertas si pasa de 65 cm, o tres
+    cajones planos si se pidieron correderas. El zócalo va y no se quita.
+    """
+
+    def vacio(clave: str) -> bool:
+        return str(datos.get(clave) or "").strip() == ""
+
+    if vacio("ancho") or vacio("alto") or vacio("fondo"):
+        return Resultado(
+            listo=False,
+            avisos=["Escribe el ancho, el alto y el fondo del espacio. El programa arma el mueble."],
+        )
+
+    errores: list[str] = []
+    avisos: list[str] = []
+    ancho = _pedir(datos.get("ancho"), "el ancho", errores)
+    alto = _pedir(datos.get("alto"), "el alto", errores)
+    fondo = _pedir(datos.get("fondo"), "el fondo", errores)
+    espesor = _pedir(datos.get("espesor"), "el espesor", errores)
+    fondo_esp = _pedir(datos.get("fondo_esp"), "el espesor del fondo", errores)
+    if vacio("zoclo"):
+        errores.append("El zoclo va en este mueble. No se quita.")
+        zoclo = None
+    else:
+        zoclo = _pedir(datos.get("zoclo"), "el alto del zoclo", errores)
+    holgura = _entero(datos.get("holgura"), "la holgura", errores)
+    if holgura is None and not any("holgura" in e for e in errores):
+        errores.append("Falta la holgura.")
+    elif holgura is not None and holgura < 0:
+        errores.append("La holgura no puede ser negativa.")
+    color = str(datos.get("color") or "Blanco").strip() or "Blanco"
+    modo = str(datos.get("fondo_modo") or "clavado").strip()
+    if modo not in ("clavado", "ranura"):
+        errores.append("El fondo tiene que ir clavado o en ranura.")
+        modo = "clavado"
+    con_cajones = str(datos.get("cajones") or "no").strip().lower() in ("si", "sí")
+    if errores or None in (ancho, alto, fondo, espesor, fondo_esp, zoclo, holgura):
+        return Resultado(listo=False, errores=errores)
+
+    if espesor < 9 or espesor > 30:
+        errores.append("El espesor del cuerpo queda fuera de 0.9 a 3 cm.")
+    if fondo_esp < 2 or fondo_esp > 12:
+        errores.append("El fondo tiene que quedar entre 0.2 y 1.2 cm.")
+    if fondo > HOJA_ANCHO:
+        errores.append(f"El fondo de {texto_cm(fondo)} cm no cabe en el ancho de la hoja ({texto_cm(HOJA_ANCHO)} cm).")
+    if alto > HOJA_LARGO:
+        errores.append(f"El lateral de {texto_cm(alto)} cm no cabe en el largo de la hoja ({texto_cm(HOJA_LARGO)} cm).")
+    if zoclo >= alto:
+        errores.append("El zoclo es más alto que el mueble.")
+    elif zoclo <= espesor:
+        errores.append("El zoclo tiene que ser más alto que el espesor del tablero.")
+    if not 80 <= zoclo <= 150:
+        avisos.append("El zoclo suele ir de 10 a 15 cm. Con 10 cm cabe el pie y pasa el trapeador.")
+
+    alto_cajon = alto - zoclo
+    alto_frente = alto - zoclo - 2 * holgura
+    if alto_frente < 120:
+        errores.append("El frente queda demasiado bajo. El alto no alcanza con el zoclo y la holgura.")
+    interior = ancho - 2 * espesor
+    if interior < 80:
+        errores.append("Entre los laterales no queda luz.")
+    prof = fondo if modo == "clavado" else fondo - 10
+    if prof < 100:
+        errores.append("El fondo no alcanza para el tablero.")
+    if errores:
+        return Resultado(listo=False, errores=errores)
+
+    frente_uno = ancho - 2 * holgura
+    puertas: list[int] = []
+    if not con_cajones:
+        if frente_uno < 120:
+            errores.append("El frente queda demasiado angosto para una puerta.")
+        elif frente_uno <= 650:
+            puertas = [frente_uno]
+        else:
+            claro_puertas = ancho - 3 * holgura
+            if claro_puertas < 160:
+                errores.append("El frente no alcanza para dos puertas.")
+            else:
+                puertas = _repartir(claro_puertas, 2)
+    if errores:
+        return Resultado(listo=False, errores=errores)
+
+    pie_texto = str(datos.get("zoclo_pie") or "").strip()
+    pie = HUECO_PIE if pie_texto == "" else _entero(pie_texto, "El hueco del pie", errores)
+    if pie is None:
+        pie = HUECO_PIE
+    elif pie < 0:
+        errores.append("El hueco del pie no puede ser negativo.")
+        pie = 0
+    pino_texto = str(datos.get("pino_esp") or "").strip()
+    pino = ESPESOR_PINO if pino_texto == "" else _entero(pino_texto, "El espesor del pino", errores)
+    if pino is None:
+        pino = ESPESOR_PINO
+    elif pino < 8 or pino > 40:
+        errores.append("El espesor del pino tiene que quedar entre 0.8 y 4 cm.")
+    ref_texto = str(datos.get("ref") or "").strip()
+    refuerzos = 4 if ref_texto == "" else _entero(ref_texto, "Los refuerzos", errores)
+    if refuerzos is None:
+        refuerzos = 4
+    elif refuerzos < 0 or refuerzos > 30:
+        errores.append("Los refuerzos tienen que quedar entre 0 y 30.")
+    marco_l = ancho - 2 * INSET_EXTREMO
+    marco_a = fondo - pie
+    if marco_l < 40 or marco_a < 40:
+        errores.append("El marco del zoclo no cabe en el mueble. Baja el hueco del pie o agranda el fondo.")
+    elif refuerzos and pino and marco_a - 2 * pino < 40:
+        errores.append("Entre los lados del marco no quedan 4 cm para el refuerzo.")
+    elif refuerzos and pino and not centros_refuerzo(marco_l, refuerzos, pino):
+        errores.append(f"En el marco no caben {refuerzos} refuerzos.")
+    if errores:
+        return Resultado(listo=False, errores=errores)
+
+    material = f"Melamina {color} {texto_cm(espesor)} cm"
+    material_fondo = f"Fondo {texto_cm(fondo_esp)} cm"
+    piezas: list[Pieza] = []
+    bisagras = 0
+
+    def agregar(nombre, cantidad, alto_p, ancho_p, esp, mat, cantos, canto_mm, lectura, notas=""):
+        piezas.append(
+            Pieza(nombre, cantidad, int(alto_p), int(ancho_p), esp, mat, cantos, int(canto_mm), lectura, notas)
+        )
+
+    agregar(
+        "Zoclo marco",
+        1,
+        marco_l,
+        marco_a,
+        pino,
+        f"Pino {texto_cm(pino)} cm",
+        "ninguno",
+        0,
+        f"corte × ancho, espesor ya contado, alto {texto_cm(zoclo)} cm",
+        f"Va atrás, con {texto_cm(pie)} cm libres al frente para el pie.",
+    )
+    if refuerzos > 0:
+        largo_ref = marco_a - 2 * pino
+        agregar(
+            "Zoclo refuerzo",
+            refuerzos,
+            largo_ref,
+            zoclo,
+            pino,
+            f"Pino {texto_cm(pino)} cm",
+            "ninguno",
+            0,
+            "largo entre los lados × alto del zoclo",
+            f"Ya trae restados los dos espesores del marco. {texto_cm(marco_a)} - {texto_cm(pino)} - {texto_cm(pino)} = {texto_cm(largo_ref)}.",
+        )
+    agregar(
+        "Lateral",
+        2,
+        alto_cajon,
+        fondo,
+        espesor,
+        material,
+        "1 largo, el frente",
+        2 * alto_cajon,
+        "alto del mueble × fondo",
+        "Del zoclo a la cara de arriba. El canto va en el frente.",
+    )
+    nota_piso = "Va al fondo del mueble, sentado sobre el marco del zoclo."
+    nota_techo = "Cierra el módulo. La cubierta, si la hay, va encima y no se corta aquí."
+    for nombre, nota in (("Piso", nota_piso), ("Techo", nota_techo)):
+        agregar(
+            nombre,
+            1,
+            interior,
+            prof,
+            espesor,
+            material,
+            "1 largo, el frente",
+            interior,
+            "luz entre laterales × fondo",
+            nota,
+        )
+    piso_top = zoclo + espesor
+    techo_bottom = alto - espesor
+    if techo_bottom <= piso_top:
+        return Resultado(listo=False, errores=["Entre el zoclo y el techo no queda hueco."])
+    claro = techo_bottom - piso_top
+    shelf_top = 0
+    if not con_cajones:
+        centro = (piso_top + techo_bottom) // 2
+        shelf_top = centro - espesor // 2 + espesor
+        agregar(
+            "Entrepaño",
+            1,
+            interior,
+            prof,
+            espesor,
+            material,
+            "1 largo, el frente",
+            interior,
+            "luz entre laterales × fondo",
+            "A la mitad del hueco. Tablero completo.",
+        )
+    if modo == "clavado":
+        fondo_alto, fondo_ancho = claro - 4, interior - 4
+        nota_fondo = "Clavado por detrás, 0.2 cm holgado por lado."
+    else:
+        fondo_alto, fondo_ancho = claro + 8, interior + 8
+        nota_fondo = "Entra 0.4 cm en ranura por cada lado."
+    agregar(
+        "Fondo",
+        1,
+        fondo_alto,
+        fondo_ancho,
+        fondo_esp,
+        material_fondo,
+        "ninguno",
+        0,
+        "alto del claro × ancho",
+        nota_fondo,
+    )
+
+    corredera = 0
+    frentes: list[int] = []
+    cajas: list[int] = []
+    frente_ancho = 0
+    if con_cajones:
+        ancho_caja = interior - 2 * HOLGURA_CORREDERA
+        if ancho_caja <= 2 * espesor + 80:
+            errores.append("El hueco no alcanza para la caja y el aire de la corredera.")
+        else:
+            corredera = next((largo for largo in LARGOS_CORREDERA if largo <= prof), 0)
+            if not corredera:
+                errores.append("El fondo no alcanza para una corredera de 30 cm.")
+            frente_ancho = ancho - 2 * holgura
+            if frente_ancho < 120:
+                errores.append("El frente de los cajones queda demasiado angosto.")
+            hueco_frentes = alto_frente - (CAJONES_VUELTA - 1) * holgura
+            if hueco_frentes < CAJONES_VUELTA * 80:
+                errores.append("El alto no alcanza para tres cajones.")
+            else:
+                frentes = _repartir(hueco_frentes, CAJONES_VUELTA)
+                cajas = [alto_f - AIRE_FRENTE_CAJA for alto_f in frentes]
+                if any(alto_c < 60 for alto_c in cajas):
+                    errores.append("La caja del cajón queda demasiado baja.")
+                elif sum(cajas) > alto_cajon - 2 * espesor:
+                    errores.append("Las cajas no caben entre el piso y el techo.")
+        if errores:
+            return Resultado(listo=False, errores=errores)
+        ancho_entre = ancho_caja - 2 * espesor
+        for nombre, alto_f, alto_c in zip(("bajo", "medio", "alto"), frentes, cajas):
+            agregar(
+                f"Frente {nombre}",
+                1,
+                alto_f,
+                frente_ancho,
+                espesor,
+                material,
+                "4 lados",
+                2 * (alto_f + frente_ancho),
+                "alto × ancho",
+                "Frente plano. Cubre la caja. La jaladera no se corta.",
+            )
+            agregar(
+                f"Lateral cajón {nombre}",
+                2,
+                corredera,
+                alto_c,
+                espesor,
+                material,
+                "canto superior",
+                2 * corredera,
+                "largo de la corredera × alto de la caja",
+                f"Deja {texto_cm(HOLGURA_CORREDERA)} cm por lado para la corredera de {texto_cm(corredera)} cm. El canto va arriba.",
+            )
+            nota_caja = "Va entre los laterales de la caja. El canto va arriba."
+            agregar(
+                f"Frente caja {nombre}",
+                1,
+                ancho_entre,
+                alto_c,
+                espesor,
+                material,
+                "canto superior",
+                ancho_entre,
+                "ancho entre laterales × alto de la caja",
+                nota_caja,
+            )
+            agregar(
+                f"Trasera caja {nombre}",
+                1,
+                ancho_entre,
+                alto_c,
+                espesor,
+                material,
+                "canto superior",
+                ancho_entre,
+                "ancho entre laterales × alto de la caja",
+                nota_caja,
+            )
+            agregar(
+                f"Fondo cajón {nombre}",
+                1,
+                corredera - 2 * espesor - 2 * HOLGURA_FONDO_CAJA,
+                ancho_entre - 2 * HOLGURA_FONDO_CAJA,
+                fondo_esp,
+                material_fondo,
+                "ninguno",
+                0,
+                "fondo × ancho, por dentro",
+                "Clavado por dentro, 0.2 cm holgado por lado. No entra en el JSON de la melamina.",
+            )
+        if frente_ancho > 1000:
+            avisos.append(
+                f"El frente mide {texto_cm(frente_ancho)} cm. Pasa de 100 cm y el cajón queda pesado. "
+                "Si el espacio es más largo, parte la medida en dos muebles."
+            )
+    else:
+        for indice, ancho_pta in enumerate(puertas):
+            if len(puertas) == 1:
+                nombre = "Puerta"
+            else:
+                nombre = "Puerta izquierda" if indice == 0 else "Puerta derecha"
+            n_bis = _bisagras_de_puerta(alto_frente)
+            bisagras += n_bis
+            agregar(
+                nombre,
+                1,
+                alto_frente,
+                ancho_pta,
+                espesor,
+                material,
+                "4 lados",
+                2 * (alto_frente + ancho_pta),
+                "alto × ancho",
+                f"Cazoleta de 35 mm. {n_bis} por puerta, a 10 cm de cada extremo.",
+            )
+
+    for pieza in piezas:
+        if pieza.material.startswith("Pino"):
+            continue
+        if not pieza.cabe():
+            errores.append(
+                f"{pieza.nombre} mide {texto_cm(pieza.alto)} × {texto_cm(pieza.ancho)} cm y no cabe en una hoja de {texto_cm(HOJA_ANCHO)} × {texto_cm(HOJA_LARGO)} cm."
+            )
+    if errores:
+        return Resultado(listo=False, errores=errores, ancho_exterior=ancho, piezas=piezas)
+
+    if fondo < 550:
+        avisos.append("El fondo quedó debajo de 55 cm. En un bajo se usan más seguido 55 a 60 cm.")
+    if con_cajones:
+        altos = ", ".join(f"{texto_cm(n)} cm" for n in frentes)
+        avisos.append(
+            f"Tres frentes planos de {texto_cm(frente_ancho)} cm de ancho, altos {altos}. "
+            f"La corredera mide {texto_cm(corredera)} cm. Cada lado deja {texto_cm(HOLGURA_CORREDERA)} cm. "
+            "La caja es 2 cm más baja que el frente. El fondo de 0.3 cm va clavado por dentro."
+        )
+        avisos.append("Frentes planos. La jaladera se compra; no se corta.")
+    elif len(puertas) == 1:
+        avisos.append(
+            f"Una puerta de {texto_cm(puertas[0])} × {texto_cm(alto_frente)} cm. "
+            "El frente no pasa de 65 cm, así que no se parte."
+        )
+    else:
+        avisos.append(
+            f"Dos puertas de {texto_cm(puertas[0])} y {texto_cm(puertas[1])} cm de ancho, "
+            f"alto {texto_cm(alto_frente)} cm. El frente pasa de 65 cm."
+        )
+    avisos.append(
+        f"El zócalo mide {texto_cm(marco_l)} × {texto_cm(marco_a)} cm y {texto_cm(zoclo)} cm de alto. "
+        f"Quedan {texto_cm(pie)} cm libres al frente."
+    )
+    avisos.append("Estas medidas son del tablero. El canto suma aparte, cerca de 0.1 cm por lado.")
+    avisos.append("La cantidad de tableros es un estimado por área. La maderería acomoda el corte en la hoja.")
+    aplicar_medidas(datos, piezas, avisos)
+    _ajustar_refuerzos(datos, piezas)
+
+    area_cuerpo = 0
+    area_fondo = 0
+    canto = 0
+    for pieza in piezas:
+        area = pieza.alto * pieza.ancho * pieza.cantidad
+        canto += pieza.canto_mm
+        if pieza.material.startswith("Pino"):
+            continue
+        if pieza.espesor == fondo_esp and pieza.material.startswith("Fondo"):
+            area_fondo += area
+        else:
+            area_cuerpo += area
+    hoja = HOJA_ANCHO * HOJA_LARGO
+    return Resultado(
+        listo=True,
+        avisos=avisos,
+        piezas=piezas,
+        ancho_exterior=ancho,
+        canto_mm=canto,
+        tableros_15=ceil(area_cuerpo * 1.15 / hoja),
+        tableros_fondo=ceil(area_fondo * 1.15 / hoja) if area_fondo else 0,
+        bisagras=bisagras,
+        confirmat=18 + (CAJONES_VUELTA * 8 if con_cajones else 0),
+        esquema={
+            "ancho": ancho,
+            "alto": alto,
+            "fondo": fondo,
+            "zoclo": zoclo,
+            "espesor": espesor,
+            "alto_cajon": alto_cajon,
+            "alto_puerta": alto_frente,
+            "cajones": con_cajones,
+            "puertas": puertas,
+            "frentes": frentes,
+            "frente_ancho": frente_ancho,
+            "corredera": corredera,
+            "cajas": cajas,
+            "shelf_top": shelf_top,
+            "zoclo_pie": pie,
+            "pino_esp": pino,
+            "marco_l": marco_l,
+            "marco_a": marco_a,
+            "ref": refuerzos,
+            "pino_mm": metros_pino(piezas),
+            "holgura_corredera": HOLGURA_CORREDERA if con_cajones else 0,
         },
     )

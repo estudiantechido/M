@@ -1,4 +1,4 @@
-/* Dibuja la columna, la barra y el cajón del lavavajillas.
+/* Dibuja la columna, la barra, el cajón del lavavajillas y el mueble desde cero.
    El despiece de verdad lo calcula despiece.py. */
 (function () {
   const lienzo = document.getElementById("lienzo");
@@ -39,6 +39,8 @@
     const fondoLado = valorMm("fondo_vuelta", 590);
     const frenteTarja = valorMm("ancho_tarja", 1100);
     const puertaVuelta = valorMm("puerta_vuelta", 590);
+    const holguraPlano = valorMm("holgura", 3);
+    const conCajones = Boolean(form.elements.cajones && form.elements.cajones.value === "si");
     const alto = valorMm("alto_barra", 800);
     const profundidadEsquina = valorMm("profundidad_esquina", 900);
     if ([frente, lado, fondoFrente, fondoLado, frenteTarja].some((n) => n <= 0)) return;
@@ -79,11 +81,17 @@
       <text x="${mx + dl / 2}" y="${my + df + vueltaH / 2}" text-anchor="middle" transform="rotate(-90 ${mx + dl / 2} ${my + df + vueltaH / 2})" fill="#1c1915" font-size="16" font-family="sans-serif">Cajón 2</text>
       ${lineaCota(mx, my - 42, mx + ancho, my - 42, `${(frente / 10).toFixed(frente % 10 ? 1 : 0)} cm frente`)}
       ${lineaCota(mx - 72, my, mx - 72, my + altoPlan, `${(lado / 10).toFixed(lado % 10 ? 1 : 0)} cm lado izquierdo`, true)}
-      ${lineaCota(mx - 42, my + df, mx - 42, my + altoPlan, `${(puertaVuelta / 10).toFixed(puertaVuelta % 10 ? 1 : 0)} cm puerta cajón 2`, true)}
+      ${lineaCota(mx - 42, my + df, mx - 42, my + altoPlan, conCajones ? `${textoMedida(Math.max(0, lado - fondoFrente - 2 * holguraPlano))} cm tres cajones` : `${(puertaVuelta / 10).toFixed(puertaVuelta % 10 ? 1 : 0)} cm puerta cajón 2`, true)}
       ${lineaCota(mx + ancho + 32, my, mx + ancho + 32, my + df, `${(fondoFrente / 10).toFixed(fondoFrente % 10 ? 1 : 0)} cm ancho de barra`, true)}
       ${lineaCota(xTarja, my + df + 28, xTarja + wt, my + df + 28, `${(frenteTarja / 10).toFixed(frenteTarja % 10 ? 1 : 0)} cm puertas`)}
       <text x="350" y="548" text-anchor="middle" fill="#5e564c" font-size="14" font-family="sans-serif">Alto ${textoMedida(alto)} cm · Esquinero ${textoMedida(profundidadEsquina)} cm</text>
     `;
+  }
+
+  function repartirEntero(total, partes) {
+    const base = Math.floor(total / partes);
+    const sobra = total - base * partes;
+    return Array.from({ length: partes }, (_, i) => base + (i < sobra ? 1 : 0));
   }
 
   function textoMedida(mm) {
@@ -107,6 +115,7 @@
   const piezaPagina = document.body.dataset.pieza || "bajos";
   const esBajos = piezaPagina === "bajos";
   const esLava = piezaPagina === "lavavajillas";
+  const esNuevo = piezaPagina === "nuevo";
   const LAVA_CUERPO_ANCHO = 603;
   const LAVA_CUERPO_ALTO = 846;
   const LAVA_CUERPO_FONDO = 625;
@@ -114,7 +123,11 @@
   const LAVA_HOYO = 63;
   const LAVA_HOYO_PISO = 152;
   const LAVA_HOYO_ATRAS = 102;
-  const cam = { yaw: esBajos ? 0.9 : -0.72, pitch: esBajos ? -0.38 : -0.34, zoom: 1 };
+  const cam = {
+    yaw: esBajos || esNuevo ? 0.9 : -0.72,
+    pitch: esBajos || esNuevo ? -0.38 : -0.34,
+    zoom: 1,
+  };
   const ficha = document.getElementById("ficha");
   let seleccion = null;
   let tocables = [];
@@ -523,8 +536,8 @@
     const espesor = entero("espesor");
     const fondoEsp = entero("fondo_esp");
     const pedidoRepisa = entero("repisa_fondo");
-    const repisas = contar("repisas", 2);
-    const color = (form.elements.color.value || "Blanco Frosty").trim() || "Blanco Frosty";
+    const repisas = contar("repisas", 4);
+    const color = (form.elements.color.value || "Arauco Melamina - Turmalina - MDF").trim() || "Arauco Melamina - Turmalina - MDF";
     const numeros = [alto, huecoAncho, huecoAlto, fondo, espesor, fondoEsp, pedidoRepisa];
     if (numeros.some((n) => n.mal) || repisas.mal) {
       return { ok: false, error: "Las medidas van en centímetros. Las repisas son un número entero." };
@@ -543,7 +556,7 @@
     }
     const campoRepisa = form.elements.repisa_fondo;
     const autoRepisa = !campoRepisa || String(campoRepisa.value || "").trim() === "" || campoRepisa.dataset.auto === "1";
-    const tira = HOJA_ANCHO - fondo.valor - 4;
+    const tira = HOJA_ANCHO - 10 - fondo.valor - 5 - 1;
     let fondoRepisa = autoRepisa ? Math.min(fondo.valor, tira > 0 ? tira : fondo.valor) : pedidoRepisa.valor;
     if (fondoRepisa === null || fondoRepisa <= 0) {
       return { ok: false, error: "El fondo de la repisa tiene que ser mayor que cero." };
@@ -578,12 +591,12 @@
     };
     const avisos = [];
     if (
-      m.alto > HOJA_LARGO ||
-      m.fondo > HOJA_ANCHO ||
-      m.fondoRepisa > HOJA_ANCHO ||
-      m.huecoAncho > HOJA_LARGO
+      m.alto > HOJA_LARGO - 10 ||
+      m.fondo > HOJA_ANCHO - 10 ||
+      m.fondoRepisa > HOJA_ANCHO - 10 ||
+      m.huecoAncho > HOJA_LARGO - 10
     ) {
-      avisos.push("Así se ve, pero una pieza no cabe en la hoja de 122 × 244 cm.");
+      avisos.push("Así se ve, pero el refilo deja 121 × 243 cm y esta pieza no entra.");
     }
     if (m.huecoAncho - LAVA_CUERPO_ANCHO < 4) {
       avisos.push("El aparato mide 60.3 cm de ancho. El manual pide al menos 0.2 cm por lado.");
@@ -620,13 +633,13 @@
     const yTecho = h - e;
     const prof = m.fondoRepisa;
 
-    agregarCaja(caras, 0, 0, 0, e, h, d, mel, null, "Lateral lavavajillas", "el izquierdo");
+    agregarCaja(caras, 0, 0, 0, e, h, d, mel, null, "Lateral", "el izquierdo");
     if (d > LAVA_HOYO_ATRAS + LAVA_HOYO && h > LAVA_HOYO_PISO + LAVA_HOYO) {
       agregarHoyo(caras, 0, LAVA_HOYO_PISO, LAVA_HOYO_ATRAS, LAVA_HOYO / 2);
     }
-    agregarCaja(caras, w - e, 0, 0, w, h, d, mel, null, "Lateral lavavajillas", "el derecho");
-    agregarCaja(caras, e, m.huecoAlto, 0, w - e, yPiso, prof, mel, null, "Techo lavavajillas");
-    agregarCaja(caras, e, yTecho, 0, w - e, h, prof, mel, null, "Techo entrepaños");
+    agregarCaja(caras, w - e, 0, 0, w, h, d, mel, null, "Lateral", "el derecho");
+    agregarCaja(caras, e, m.huecoAlto, 0, w - e, yPiso, prof, mel, null, "Techo hueco");
+    agregarCaja(caras, e, yTecho, 0, w - e, h, prof, mel, null, "Techo arriba");
     for (const cursor of m.posiciones || []) {
       agregarCaja(caras, e + 1, cursor, 0, w - e - 1, cursor + e, prof, mel, null, "Entrepaño");
     }
@@ -705,8 +718,20 @@
     if (!seleccion || !id) return false;
     if (seleccion.tipo === "tabla" || seleccion.tipo === "nota") return id === seleccion.id;
     const nombre = id.toLowerCase();
-    if (seleccion.id === "zoclo") return nombre.startsWith("zoclo");
+    if (seleccion.id === "zoclo" || seleccion.id === "base") return nombre.startsWith("zoclo");
     if (nombre.startsWith("zoclo")) return false;
+    if (seleccion.id === "cuerpo") {
+      return !(
+        nombre.startsWith("puerta") ||
+        nombre.startsWith("frente") ||
+        nombre.includes("cajón") ||
+        nombre.includes("cajon") ||
+        nombre === "jaladera"
+      );
+    }
+    if (seleccion.id === "frente") {
+      return nombre.startsWith("puerta") || nombre.startsWith("frente") || nombre.includes("cajón") || nombre.includes("cajon");
+    }
     return nombre.includes(seleccion.id);
   }
 
@@ -1075,6 +1100,15 @@
     if (vistaModulo.has("esquina")) cotasCajon(0, proy, fv, proy + fb, y0, y1, vista, m);
   }
 
+  function cotasNuevo(m, vista) {
+    const w = m.ancho;
+    const h = m.alto;
+    const d = m.fondo;
+    cota({ x: 0, y: h, z: 0 }, { x: w, y: h, z: 0 }, { x: 0, y: h, z: -80 }, { x: w, y: h, z: -80 }, w, vista, m);
+    cota({ x: w, y: 0, z: 0 }, { x: w, y: h, z: 0 }, { x: w + 90, y: 0, z: 0 }, { x: w + 90, y: h, z: 0 }, h, vista, m);
+    cota({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: d }, { x: -80, y: 0, z: 0 }, { x: -80, y: 0, z: d }, d, vista, m);
+  }
+
   function cotasColumna(m, vista) {
     const w = m.ancho;
     const h = m.alto;
@@ -1173,16 +1207,17 @@
     const tarja = anchoTarja.valor;
     const puerta = puertaVuelta.valor;
     const modo = form.elements.fondo_modo.value === "ranura" ? "ranura" : "clavado";
+    const conCajones = Boolean(form.elements.cajones && form.elements.cajones.value === "si");
     if (e < 9 || e > 30) return { ok: false, error: "El espesor queda fuera de 0.9 a 3 cm." };
     if (fondoEsp.valor < 2 || fondoEsp.valor > 12) return { ok: false, error: "El fondo tiene que quedar entre 0.2 y 1.2 cm." };
     if (z >= alto) return { ok: false, error: "El zoclo es más alto que la barra." };
     const altoPuerta = alto - z - 2 * hol;
     const proy = largoVuelta.valor - fb;
-    if (altoPuerta < 120 || puerta < 120 || tarja - 3 * hol < 160) {
+    if (altoPuerta < 120 || tarja - 3 * hol < 160 || (!conCajones && puerta < 120)) {
       return { ok: false, error: "Con estas medidas las puertas no salen." };
     }
     if (proy <= 2 * e) return { ok: false, error: "La vuelta tiene que salir más allá del fondo de la tarja." };
-    if (puerta + 2 * hol > proy) {
+    if (!conCajones && puerta + 2 * hol > proy) {
       return { ok: false, error: `La puerta de ${textoCm(puerta)} cm no cabe en el tramo de ${textoCm(proy)} cm que sale la vuelta.` };
     }
     if (tarja <= 2 * e || fv <= 2 * e) return { ok: false, error: "Un módulo queda sin luz entre los laterales." };
@@ -1201,6 +1236,8 @@
     }
     const profBarra = modo === "ranura" ? fb - 10 : fb;
     const profVuelta = modo === "ranura" ? fv - 10 : fv;
+    const corredera = conCajones ? [500, 450, 400, 350, 300].find((largo) => largo <= profVuelta) || 0 : 0;
+    const frentes = conCajones ? repartirEntero(altoPuerta - 2 * hol, 3) : [];
     if (profBarra < 100 || profVuelta < 100) {
       return { ok: false, error: "En ranura, el fondo del cuerpo no alcanza para el entrepaño." };
     }
@@ -1237,12 +1274,111 @@
         profBarra,
         profVuelta,
         puertaVuelta: puerta,
-        fijo: fijo >= 40 ? fijo : 0,
+        fijo: conCajones ? 0 : (fijo >= 40 ? fijo : 0),
+        cajones: conCajones,
+        corredera,
+        frentes,
         puertaTarjaIzq: base + (sobra > 0 ? 1 : 0),
         puertaTarjaDer: base,
         altoPuerta,
         shelfTop,
-        texto: `Barra en L ${textoCm(fv + tarja)} × ${textoCm(largoVuelta.valor)} cm · Alto ${textoCm(alto)} cm · Zoclo ${textoCm(z)} cm · Puertas ${textoCm(altoPuerta)} cm · Vuelta ${textoCm(puerta)} cm. La cubierta y la tarja no se cortan.`,
+        texto: conCajones
+          ? `Barra en L ${textoCm(fv + tarja)} × ${textoCm(largoVuelta.valor)} cm · Alto ${textoCm(alto)} cm · Zoclo ${textoCm(z)} cm · Cajón 2 con tres frentes sobre corredera de ${textoCm(corredera)} cm. La tarja sigue con dos puertas. La cubierta y la tarja no se cortan.`
+          : `Barra en L ${textoCm(fv + tarja)} × ${textoCm(largoVuelta.valor)} cm · Alto ${textoCm(alto)} cm · Zoclo ${textoCm(z)} cm · Puertas ${textoCm(altoPuerta)} cm · Vuelta ${textoCm(puerta)} cm. La cubierta y la tarja no se cortan.`,
+      },
+    };
+  }
+
+  function leerNuevo() {
+    const ancho = entero("ancho");
+    const alto = entero("alto");
+    const fondo = entero("fondo");
+    const espesor = entero("espesor");
+    const fondoEsp = entero("fondo_esp");
+    const zoclo = entero("zoclo");
+    const holgura = entero("holgura");
+    const leidos = [ancho, alto, fondo, espesor, fondoEsp, zoclo, holgura];
+    if (leidos.some((n) => n.mal)) {
+      return { ok: false, error: "Las medidas van en centímetros. Se puede usar un decimal." };
+    }
+    if (ancho.valor === null || alto.valor === null || fondo.valor === null) {
+      return { ok: false, error: "Escribe el ancho, el alto y el fondo del espacio." };
+    }
+    if (zoclo.valor === null) {
+      return { ok: false, error: "El zoclo va en este mueble. No se quita." };
+    }
+    if ([espesor, fondoEsp, holgura].some((n) => n.valor === null)) {
+      return { ok: false, error: "Faltan medidas del cuerpo." };
+    }
+    if (holgura.valor < 0) return { ok: false, error: "La holgura no puede ser negativa." };
+    const color = (form.elements.color.value || "Blanco").trim() || "Blanco";
+    const modo = form.elements.fondo_modo && form.elements.fondo_modo.value === "ranura" ? "ranura" : "clavado";
+    const conCajones = Boolean(form.elements.cajones && form.elements.cajones.value === "si");
+    const e = espesor.valor;
+    const z = zoclo.valor;
+    const w = ancho.valor;
+    const h = alto.valor;
+    const d = fondo.valor;
+    const hol = holgura.valor;
+    if (z <= 0) return { ok: false, error: "El zoclo tiene que ser mayor que cero." };
+    if (z >= h) return { ok: false, error: "El zoclo es más alto que el mueble." };
+    const altoFrente = h - z - 2 * hol;
+    const interior = w - 2 * e;
+    const prof = modo === "ranura" ? d - 10 : d;
+    if (altoFrente < 120 || interior < 80 || prof < 100) {
+      return { ok: false, error: "Con esas medidas el mueble no cierra. Revisa ancho, alto, fondo y zócalo." };
+    }
+    const frenteAncho = w - 2 * hol;
+    const corredera = conCajones ? [500, 450, 400, 350, 300].find((largo) => largo <= prof) || 0 : 0;
+    if (conCajones && !corredera) {
+      return { ok: false, error: "El fondo no alcanza para una corredera de 30 cm." };
+    }
+    const frentes = conCajones ? repartirEntero(altoFrente - 2 * hol, 3) : [];
+    let puertas = [];
+    if (!conCajones) {
+      puertas = frenteAncho <= 650 ? [frenteAncho] : repartirEntero(w - 3 * hol, 2);
+    }
+    const pisoTop = z + e;
+    const techoBottom = h - e;
+    const shelfTop = conCajones ? 0 : Math.floor((pisoTop + techoBottom) / 2) - Math.floor(e / 2) + e;
+    const avisos = [];
+    if (w > 2440 || h > 2440 || d > 1220) avisos.push("Una pieza no cabe en la hoja de 122 × 244 cm.");
+    if (conCajones && frenteAncho > 1000) avisos.push("El frente pasa de 100 cm. El cajón queda pesado.");
+    if (d < 550) avisos.push("El fondo quedó debajo de 55 cm.");
+    const refCampo = form.elements.ref;
+    let ref = 4;
+    if (refCampo && String(refCampo.value).trim() !== "") {
+      const n = Number(String(refCampo.value).trim().replace(",", "."));
+      if (Number.isFinite(n) && n >= 0) ref = Math.round(n);
+    }
+    return {
+      ok: true,
+      avisos,
+      modelo: {
+        clase: "nuevo",
+        ancho: w,
+        alto: h,
+        fondo: d,
+        espesor: e,
+        fondoEsp: fondoEsp.valor,
+        zoclo: z,
+        holgura: hol,
+        color,
+        modo,
+        prof,
+        cajones: conCajones,
+        corredera,
+        frentes,
+        frenteAncho,
+        puertas,
+        altoPuerta: altoFrente,
+        shelfTop,
+        pie: huecoPie(),
+        pino: espesorPino(),
+        ref,
+        texto: conCajones
+          ? `Mueble ${textoCm(w)} × ${textoCm(d)} cm · Alto ${textoCm(h)} cm · Tres frentes sobre corredera de ${textoCm(corredera)} cm.`
+          : `Mueble ${textoCm(w)} × ${textoCm(d)} cm · Alto ${textoCm(h)} cm · ${puertas.length === 1 ? "Una puerta" : "Dos puertas"}.`,
       },
     };
   }
@@ -1267,7 +1403,9 @@
 
     function pisoTecho(x0, x1, z0, z1, clave) {
       agregarCaja(caras, x0, m.zoclo, z0, x1, m.zoclo + e, z1, mel, null, `Piso ${clave}`);
-      agregarCaja(caras, x0, m.shelfTop - e, z0, x1, m.shelfTop, z1, mel, null, `Entrepaño ${clave}`);
+      if (!(m.cajones && clave === "vuelta")) {
+        agregarCaja(caras, x0, m.shelfTop - e, z0, x1, m.shelfTop, z1, mel, null, `Entrepaño ${clave}`);
+      }
       if (clave !== "tarja") {
         agregarCaja(caras, x0, h - e, z0, x1, h, z1, mel, null, `Techo ${clave}`);
       }
@@ -1338,14 +1476,58 @@
 
     const y0 = m.zoclo + hol;
     const y1 = y0 + m.altoPuerta;
-    const zPuerta1 = proy;
-    const zPuerta0 = zPuerta1 - m.puertaVuelta;
-    const mapVuelta = (p) => rotarY(p, { x: fv, y: 0, z: zPuerta1 }, -ang);
-    agregarCaja(caras, fv + sep, y0, zPuerta0, fv + sep + e, y1, zPuerta1, mel, mapVuelta, "Puerta vuelta", "en la cara de adentro, pegada al esquinero");
     const yAsa = (y0 + y1) / 2;
-    agregarCaja(caras, fv + sep + e, yAsa - 50, zPuerta0 + 18, fv + sep + e + 14, yAsa + 50, zPuerta0 + 32, metal, mapVuelta, "jaladera", "", "vuelta");
-    if (m.fijo > 0) {
-      agregarCaja(caras, fv + sep, y0, hol, fv + sep + e, y1, hol + m.fijo, fijoColor, null, "Fijo vuelta", "en la punta, sin bisagra");
+    if (m.cajones) {
+      const salida = (abrir / 100) * Math.min(m.corredera || 220, 240);
+      const mapCajon = (p) => ({ x: p.x + salida, y: p.y, z: p.z });
+      const frenteAncho = Math.max(40, proy - 2 * hol);
+      const zFrente0 = hol;
+      const altos = m.frentes && m.frentes.length === 3 ? m.frentes : repartirEntero(m.altoPuerta - 2 * hol, 3);
+      const nombres = ["bajo", "medio", "alto"];
+      const cajaColor = mel.map((c) => Math.round(c * 0.9));
+      const corredera = m.corredera || 0;
+      let yC = y0;
+      altos.forEach((altoFrente, i) => {
+        const nombre = nombres[i] || "bajo";
+        agregarCaja(
+          caras,
+          fv + sep,
+          yC,
+          zFrente0,
+          fv + sep + e,
+          yC + altoFrente,
+          zFrente0 + frenteAncho,
+          mel,
+          mapCajon,
+          `Frente ${nombre} vuelta`,
+          "frente plano, sin jaladera",
+          "vuelta"
+        );
+        if (corredera > e * 2 && salida > 0) {
+          const cajaH = Math.max(40, altoFrente - 20);
+          const yb0 = yC + (altoFrente - cajaH) / 2;
+          const zL0 = e + 13;
+          const zL1 = proy - e - 13;
+          const xFront = fv - e;
+          const xBack = xFront - corredera;
+          if (zL1 - e > zL0 + e && xBack > 0) {
+            agregarCaja(caras, xBack, yb0, zL0, xFront, yb0 + cajaH, zL0 + e, cajaColor, mapCajon, `Lateral cajón ${nombre} vuelta`, "el de un lado", "vuelta");
+            agregarCaja(caras, xBack, yb0, zL1 - e, xFront, yb0 + cajaH, zL1, cajaColor, mapCajon, `Lateral cajón ${nombre} vuelta`, "el del otro lado", "vuelta");
+            agregarCaja(caras, xFront - e, yb0, zL0 + e, xFront, yb0 + cajaH, zL1 - e, cajaColor, mapCajon, `Frente caja ${nombre} vuelta`, "", "vuelta");
+            agregarCaja(caras, xBack, yb0, zL0 + e, xBack + e, yb0 + cajaH, zL1 - e, cajaColor, mapCajon, `Trasera caja ${nombre} vuelta`, "", "vuelta");
+          }
+        }
+        yC += altoFrente + hol;
+      });
+    } else {
+      const zPuerta1 = proy;
+      const zPuerta0 = zPuerta1 - m.puertaVuelta;
+      const mapVuelta = (p) => rotarY(p, { x: fv, y: 0, z: zPuerta1 }, -ang);
+      agregarCaja(caras, fv + sep, y0, zPuerta0, fv + sep + e, y1, zPuerta1, mel, mapVuelta, "Puerta vuelta", "en la cara de adentro, pegada al esquinero");
+      agregarCaja(caras, fv + sep + e, yAsa - 50, zPuerta0 + 18, fv + sep + e + 14, yAsa + 50, zPuerta0 + 32, metal, mapVuelta, "jaladera", "", "vuelta");
+      if (m.fijo > 0) {
+        agregarCaja(caras, fv + sep, y0, hol, fv + sep + e, y1, hol + m.fijo, fijoColor, null, "Fijo vuelta", "en la punta, sin bisagra");
+      }
     }
 
     // Esquina ciega, contra la tarja y contra la vuelta.
@@ -1389,13 +1571,147 @@
     return caras;
   }
 
+  function modeloNuevo(m, abrir) {
+    const caras = [];
+    const mel = colorDe(m.color);
+    const e = m.espesor;
+    const w = m.ancho;
+    const h = m.alto;
+    const d = m.fondo;
+    const hol = m.holgura;
+    const ang = (abrir / 100) * 1.15;
+    const metal = [188, 188, 184];
+    const pino = [176, 138, 92];
+    const frente = -1;
+
+    function centrosMarco(largo, n, t) {
+      if (n <= 0 || largo <= 2 * t) return [];
+      const claro = largo - 2 * t - n * t;
+      if (claro < 0) return [];
+      const base = Math.floor(claro / (n + 1));
+      const sobra = claro % (n + 1);
+      let cursor = t;
+      const centros = [];
+      for (let i = 0; i < n; i += 1) {
+        cursor += base + (i < sobra ? 1 : 0);
+        centros.push(cursor + Math.floor(t / 2));
+        cursor += t;
+      }
+      return centros;
+    }
+
+    const t = m.pino > 0 ? m.pino : 20;
+    const pie = m.pie >= 0 ? m.pie : 100;
+    const fx0 = 10;
+    const fx1 = w - 10;
+    const fz0 = pie;
+    const fz1 = d;
+    const zh = m.zoclo;
+    if (zh >= 8 && t >= 8 && fx1 - fx0 >= 40 && fz1 - fz0 >= 40) {
+      agregarCaja(caras, fx0, 0, fz0, fx1, zh, fz0 + t, pino, null, "Zoclo marco", "el del hueco del pie", "base");
+      agregarCaja(caras, fx0, 0, fz1 - t, fx1, zh, fz1, pino, null, "Zoclo marco", "el de la pared", "base");
+      agregarCaja(caras, fx0, 0, fz0 + t, fx0 + t, zh, fz1 - t, pino, null, "Zoclo marco", "extremo", "base");
+      agregarCaja(caras, fx1 - t, 0, fz0 + t, fx1, zh, fz1 - t, pino, null, "Zoclo marco", "extremo", "base");
+      const centros = fz1 - fz0 - 2 * t >= 40 ? centrosMarco(fx1 - fx0, m.ref || 0, t) : [];
+      centros.forEach((c) => {
+        const cx = fx0 + c;
+        agregarCaja(caras, cx - t / 2, 0, fz0 + t, cx + t / 2, zh, fz1 - t, pino, null, "Zoclo refuerzo", "refuerzo", "base");
+      });
+    }
+
+    agregarCaja(caras, 0, m.zoclo, 0, e, h, d, mel, null, "Lateral", "el izquierdo", "cuerpo");
+    agregarCaja(caras, w - e, m.zoclo, 0, w, h, d, mel, null, "Lateral", "el derecho", "cuerpo");
+    const prof = m.prof > e ? m.prof : d;
+    agregarCaja(caras, e, m.zoclo, 0, w - e, m.zoclo + e, prof, mel, null, "Piso", "", "cuerpo");
+    agregarCaja(caras, e, h - e, 0, w - e, h, prof, mel, null, "Techo", "", "cuerpo");
+    if (!m.cajones && m.shelfTop > m.zoclo + e) {
+      agregarCaja(caras, e, m.shelfTop - e, 0, w - e, m.shelfTop, prof, mel, null, "Entrepaño", "", "cuerpo");
+    }
+    const yF0 = m.zoclo + e + 2;
+    const yF1 = h - e - 2;
+    if (yF1 > yF0 && d > m.fondoEsp + 4) {
+      const zFondo = d - m.fondoEsp - 1;
+      agregarCaja(caras, e + 2, yF0, zFondo, w - e - 2, yF1, zFondo + m.fondoEsp, mel, null, "Fondo", "", "cuerpo");
+    }
+
+    const y0 = m.zoclo + hol;
+    if (m.cajones) {
+      const salida = (abrir / 100) * Math.min(m.corredera || 220, 240);
+      const mapCajon = (p) => ({ x: p.x, y: p.y, z: p.z - salida });
+      const altos = m.frentes && m.frentes.length === 3 ? m.frentes : repartirEntero(m.altoPuerta - 2 * hol, 3);
+      const nombres = ["bajo", "medio", "alto"];
+      const cajaColor = mel.map((c) => Math.round(c * 0.9));
+      const corredera = m.corredera || 0;
+      const frenteAncho = Math.max(40, m.frenteAncho || w - 2 * hol);
+      const xFrente0 = (w - frenteAncho) / 2;
+      let yC = y0;
+      altos.forEach((altoFrente, i) => {
+        const nombre = nombres[i] || "bajo";
+        agregarCaja(
+          caras,
+          xFrente0,
+          yC,
+          frente - e,
+          xFrente0 + frenteAncho,
+          yC + altoFrente,
+          frente,
+          mel,
+          mapCajon,
+          `Frente ${nombre}`,
+          "frente plano, sin jaladera",
+          "frente"
+        );
+        if (corredera > e * 2 && salida > 0) {
+          const cajaH = Math.max(40, altoFrente - 20);
+          const yb0 = yC + (altoFrente - cajaH) / 2;
+          const xL0 = e + 13;
+          const xL1 = w - e - 13;
+          const zFront = e;
+          const zBack = zFront + corredera;
+          if (xL1 - e > xL0 + e && zBack <= d - 2) {
+            agregarCaja(caras, xL0, yb0, zFront, xL0 + e, yb0 + cajaH, zBack, cajaColor, mapCajon, `Lateral cajón ${nombre}`, "el de un lado", "frente");
+            agregarCaja(caras, xL1 - e, yb0, zFront, xL1, yb0 + cajaH, zBack, cajaColor, mapCajon, `Lateral cajón ${nombre}`, "el del otro lado", "frente");
+            agregarCaja(caras, xL0 + e, yb0, zFront, xL1 - e, yb0 + cajaH, zFront + e, cajaColor, mapCajon, `Frente caja ${nombre}`, "", "frente");
+            agregarCaja(caras, xL0 + e, yb0, zBack - e, xL1 - e, yb0 + cajaH, zBack, cajaColor, mapCajon, `Trasera caja ${nombre}`, "", "frente");
+          }
+        }
+        yC += altoFrente + hol;
+      });
+    } else {
+      const puertas = m.puertas && m.puertas.length ? m.puertas : [Math.max(40, w - 2 * hol)];
+      const y1 = y0 + m.altoPuerta;
+      const yAsa = (y0 + y1) / 2;
+      let xCursor = hol;
+      puertas.forEach((anchoPta, i) => {
+        const x0 = xCursor;
+        const x1 = xCursor + anchoPta;
+        const izq = i === 0;
+        const hingeX = izq ? x0 : x1;
+        const map = (p) => rotarY(p, { x: hingeX, y: 0, z: frente }, izq ? ang : -ang);
+        const id = puertas.length === 1 ? "Puerta" : izq ? "Puerta izquierda" : "Puerta derecha";
+        agregarCaja(caras, x0, y0, frente - e, x1, y1, frente, mel, map, id, "", "frente");
+        const asaX = izq ? x1 - 28 : x0 + 14;
+        agregarCaja(caras, asaX, yAsa - 50, frente - e - 14, asaX + 14, yAsa + 50, frente - e, metal, map, "jaladera", "", "frente");
+        xCursor = x1 + hol;
+      });
+    }
+    return caras;
+  }
+
+  function leerPieza() {
+    if (esLava) return leerLava();
+    if (esBajos) return leerBajos();
+    if (esNuevo) return leerNuevo();
+    return leerColumna();
+  }
+
   function dibujar() {
     tocables = [];
     cotasVivas = [];
     marco = null;
     const vista = prepararLienzo();
     pintarFondo(vista);
-    const leido = esLava ? leerLava() : esBajos ? leerBajos() : leerColumna();
+    const leido = leerPieza();
     if (!leido.ok) {
       ctx.fillStyle = "#5c5348";
       ctx.font = "18px Palatino, serif";
@@ -1432,7 +1748,7 @@
     }
     if (!editando) ajusteEdicion = null;
     const abrir = Number(apertura.value);
-    const piezas = m.clase === "bajos" ? modeloBajos(m, abrir) : m.clase === "lavavajillas" ? modeloLava(m, abrir) : modelo3d(m, abrir);
+    const piezas = m.clase === "bajos" ? modeloBajos(m, abrir) : m.clase === "lavavajillas" ? modeloLava(m, abrir) : m.clase === "nuevo" ? modeloNuevo(m, abrir) : modelo3d(m, abrir);
     const box = marco;
     const suelo = [
       { x: -m.ancho, y: -6, z: -m.fondo },
@@ -1535,6 +1851,10 @@
       cotasVisibles(m, vista);
     } else if (m.clase === "lavavajillas") {
       cotasLava(m, vista);
+    } else if (m.clase === "nuevo") {
+      const etiqueta = proyectar({ x: m.ancho / 2, y: m.alto + 48, z: 0 }, m, vista);
+      cartel(m.cajones ? "Tres cajones" : m.puertas.length === 1 ? "Una puerta" : "Dos puertas", etiqueta.x, etiqueta.y);
+      cotasNuevo(m, vista);
     } else {
       cotasColumna(m, vista);
     }
@@ -1741,8 +2061,27 @@
           return `Zócalo de pino de ${textoCm(espesorPino())} cm, atrás, con ${textoCm(pie)} cm libres al frente. El del cajón 2 y el esquinero mide ${textoCm(Math.round(leg.z1 - leg.z0))} × ${textoCm(Math.round(leg.x1 - leg.x0))} cm, con ${leg.n} refuerzos. El del cajón 1 mide ${textoCm(Math.round(arm.x1 - arm.x0))} × ${textoCm(Math.round(arm.z1 - arm.z0))} cm, con ${arm.n} refuerzos. Si borras un largo, vuelve a salir del plano.`;
         })(),
         tarja: "Cajón 1: el de la tarja, al frente, con dos puertas. Se sienta sobre su marco de pino.",
-        vuelta: "Cajón 2: el de la vuelta, con una puerta y el fijo de la punta. Comparte el marco de pino con el esquinero.",
+        vuelta: (() => {
+          const leido = leerBajos();
+          if (leido.ok && leido.modelo.cajones) {
+            return `Cajón 2: tres frentes planos sobre correderas de ${textoCm(leido.modelo.corredera)} cm. El programa parte el alto. La tarja sigue con dos puertas. El esquinero sigue ciego.`;
+          }
+          return "Cajón 2: el de la vuelta, con una puerta y el fijo de la punta. Comparte el marco de pino con el esquinero.";
+        })(),
         esquina: "Esquinero: el cuadro de la esquina. No tiene puerta. Va sobre el mismo marco de pino del cajón 2.",
+        base: "Zócalo de pino, atrás. Al frente queda el hueco del pie. El cuerpo se sienta encima.",
+        cuerpo: "Cuerpo: dos laterales, piso, techo y fondo. El entrepaño solo va si el frente son puertas.",
+        frente: (() => {
+          if (!esNuevo) return "Frente del mueble.";
+          const leido = leerNuevo();
+          if (!leido.ok) return "Frente del mueble. Primero escribe el ancho, el alto y el fondo.";
+          if (leido.modelo.cajones) {
+            return `Frente: tres cajones planos sobre correderas de ${textoCm(leido.modelo.corredera)} cm. La jaladera se compra; no se corta.`;
+          }
+          return leido.modelo.puertas.length === 1
+            ? "Frente: una puerta. La cazoleta de 35 mm va en la puerta."
+            : "Frente: dos puertas. El frente pasa de 65 cm, así que se parte.";
+        })(),
         cajon: "Cajón del lavavajillas. Laterales del piso al techo y el techo del hueco. El aparato se sienta en el piso y no entra en el corte.",
         repisa: "Entrepaños de arriba. Van sueltos, en soportes, para moverlos de altura. El techo sí va fijo.",
       }[seleccion.id] || "";
@@ -1758,6 +2097,9 @@
           tarja: "cajón 1, el de la tarja",
           vuelta: "cajón 2, el de la vuelta",
           esquina: "esquinero, el de la esquina sin puerta",
+          base: "zócalo de pino",
+          cuerpo: "cuerpo del mueble",
+          frente: "frente del mueble",
           cajon: "cajón del lavavajillas",
           repisa: "mueble de entrepaños",
         }[fila.dataset.modulo] || "mueble";
@@ -1839,6 +2181,7 @@
   }
 
   function camposDeEspacio() {
+    if (esNuevo) return ["ancho", "alto", "fondo"];
     if (esLava) {
       const campos = ["alto", "hueco_ancho", "hueco_alto", "fondo"];
       const repisa = form.elements.repisa_fondo;
@@ -1930,7 +2273,7 @@
     const foto = proporcionar(arrastre.base, factor);
     aplicarFoto(foto);
     if (form.elements.medidas) form.elements.medidas.value = "";
-    const leido = esLava ? leerLava() : esBajos ? leerBajos() : leerColumna();
+    const leido = leerPieza();
     if (!leido.ok || !previa) {
       if (previa) aplicarFoto(previa);
       return;
@@ -2033,6 +2376,31 @@
       alternarOjo(ojo.dataset.ojo);
       return;
     }
+    const botonJson = ev.target.closest("[data-plano]");
+    if (botonJson && botonJson.dataset.plano === "json") {
+      const params = paramsDelPlano();
+      params.set("json", "1");
+      const piezaJson = params.get("pieza") || "bajos";
+      const nombre = piezaJson === "lavavajillas" ? "lavavajillas.json" : piezaJson === "columna" ? "columna.json" : piezaJson === "nuevo" ? "mueble.json" : "bajos.json";
+      const ficha = document.getElementById("ficha");
+      fetch("/?" + params.toString()).then((res) => {
+        const tipo = res.headers.get("Content-Type") || "";
+        if (!res.ok || !tipo.includes("json")) throw new Error("sin json");
+        return res.blob();
+      }).then((blob) => {
+        const enlace = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        enlace.href = url;
+        enlace.download = nombre;
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }).catch(() => {
+        if (ficha) ficha.textContent = "Este despiece todavía no sale. Revisa las medidas y vuelve a pedir el JSON.";
+      });
+      return;
+    }
     const botonPdf = ev.target.closest("[data-carpintero]");
     if (botonPdf) {
       const cual = botonPdf.dataset.carpintero || "zoclo";
@@ -2079,7 +2447,7 @@
     dibujar();
   }, { passive: false });
   function ponerVista(nombre) {
-    const bajos = esBajos;
+    const bajos = esBajos || esNuevo;
     if (nombre === "frente") {
       cam.yaw = bajos ? 0.05 : 0;
       cam.pitch = bajos ? -0.22 : -0.08;
